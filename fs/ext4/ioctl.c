@@ -687,7 +687,8 @@ pwsalt_err_exit:
 			if (err)
 				return err;
 		}
-		if (copy_to_user((void *)arg, sbi->s_es->s_encrypt_pw_salt, 16))
+		if (copy_to_user((void __user *)arg,
+				 sbi->s_es->s_encrypt_pw_salt, 16))
 			return -EFAULT;
 		return 0;
 	}
@@ -701,7 +702,7 @@ pwsalt_err_exit:
 		err = ext4_get_policy(inode, &policy);
 		if (err)
 			return err;
-		if (copy_to_user((void *)arg, &policy, sizeof(policy)))
+		if (copy_to_user((void __user *)arg, &policy, sizeof(policy)))
 			return -EFAULT;
 		return 0;
 #else
