@@ -30,6 +30,8 @@
 #include <linux/time.h>
 #include <linux/io.h>
 #include <linux/ioport.h>
+#include <linux/memblock.h>
+#include <linux/mm.h>
 #include <linux/platform_device.h>
 #include <linux/slab.h>
 #include <linux/compiler.h>
@@ -38,24 +40,24 @@
 #define RAMOOPS_KERNMSG_HDR "===="
 #define MIN_MEM_SIZE 4096UL
 
-static ulong record_size = MIN_MEM_SIZE;
+static ulong record_size = 0x80000;
 module_param(record_size, ulong, 0400);
 MODULE_PARM_DESC(record_size,
 		"size of each dump done on oops/panic");
 
-static ulong ramoops_console_size = MIN_MEM_SIZE;
+static ulong ramoops_console_size = 0x40000;
 module_param_named(console_size, ramoops_console_size, ulong, 0400);
 MODULE_PARM_DESC(console_size, "size of kernel console log");
 
-static ulong ramoops_ftrace_size = MIN_MEM_SIZE;
+static ulong ramoops_ftrace_size;
 module_param_named(ftrace_size, ramoops_ftrace_size, ulong, 0400);
 MODULE_PARM_DESC(ftrace_size, "size of ftrace log");
 
-static ulong ramoops_pmsg_size = MIN_MEM_SIZE;
+static ulong ramoops_pmsg_size;
 module_param_named(pmsg_size, ramoops_pmsg_size, ulong, 0400);
 MODULE_PARM_DESC(pmsg_size, "size of user space message log");
 
-static ulong mem_address;
+static ulong mem_address = 0x84600000;
 module_param(mem_address, ulong, 0400);
 MODULE_PARM_DESC(mem_address,
 		"start of reserved RAM used to store oops/panic logs");
@@ -64,6 +66,60 @@ static ulong mem_size;
 module_param(mem_size, ulong, 0400);
 MODULE_PARM_DESC(mem_size,
 		"size of reserved RAM used to store oops/panic logs");
+
+static bool __initdata ramoops_mem_reserved;
+
+static void __init ramoops_reserve_memory(void)
+{
+	int err;
+
+	if (!mem_address || !mem_size || ramoops_mem_reserved)
+		return;
+
+	if (!IS_ALIGNED(mem_address, PAGE_SIZE) ||
+			!IS_ALIGNED(mem_size, PAGE_SIZE)) {
+		pr_err("memory region must be page aligned\n");
+		return;
+	}
+
+	if (!memblock_is_region_memory(mem_address, mem_size)) {
+		pr_err("0x%lx@0x%lx is not entirely system RAM\n",
+				mem_size, mem_address);
+		return;
+	}
+
+	if (memblock_is_region_reserved(mem_address, mem_size)) {
+		pr_err("0x%lx@0x%lx overlaps reserved memory\n",
+				mem_size, mem_address);
+		return;
+	}
+
+	err = memblock_reserve(mem_address, mem_size);
+	if (err) {
+		pr_err("failed to reserve 0x%lx@0x%lx: %d\n",
+				mem_size, mem_address, err);
+		return;
+	}
+
+	ramoops_mem_reserved = true;
+	pr_info("reserved 0x%lx@0x%lx\n", mem_size, mem_address);
+}
+
+static int __init ramoops_mem_address_setup(char *str)
+{
+	mem_address = memparse(str, NULL);
+	ramoops_reserve_memory();
+	return 0;
+}
+early_param("ramoops.mem_address", ramoops_mem_address_setup);
+
+static int __init ramoops_mem_size_setup(char *str)
+{
+	mem_size = memparse(str, NULL);
+	ramoops_reserve_memory();
+	return 0;
+}
+early_param("ramoops.mem_size", ramoops_mem_size_setup);
 
 static unsigned int mem_type;
 module_param(mem_type, uint, 0600);
@@ -462,11 +518,11 @@ static int ramoops_probe(struct platform_device *pdev)
 
 	if (!is_power_of_2(pdata->mem_size))
 		pdata->mem_size = rounddown_pow_of_two(pdata->mem_size);
-	if (!is_power_of_2(pdata->record_size))
+	if (pdata->record_size && !is_power_of_2(pdata->record_size))
 		pdata->record_size = rounddown_pow_of_two(pdata->record_size);
-	if (!is_power_of_2(pdata->console_size))
+	if (pdata->console_size && !is_power_of_2(pdata->console_size))
 		pdata->console_size = rounddown_pow_of_two(pdata->console_size);
-	if (!is_power_of_2(pdata->ftrace_size))
+	if (pdata->ftrace_size && !is_power_of_2(pdata->ftrace_size))
 		pdata->ftrace_size = rounddown_pow_of_two(pdata->ftrace_size);
 	if (pdata->pmsg_size && !is_power_of_2(pdata->pmsg_size))
 		pdata->pmsg_size = rounddown_pow_of_two(pdata->pmsg_size);
@@ -480,6 +536,10 @@ static int ramoops_probe(struct platform_device *pdev)
 	cxt->pmsg_size = pdata->pmsg_size;
 	cxt->dump_oops = pdata->dump_oops;
 	cxt->ecc_info = pdata->ecc_info;
+	dev_info(dev,
+		 "layout: mem=0x%lx record=0x%lx console=0x%lx ftrace=0x%lx pmsg=0x%lx\n",
+		 pdata->mem_size, pdata->record_size, pdata->console_size,
+		 pdata->ftrace_size, pdata->pmsg_size);
 
 	paddr = cxt->phys_addr;
 
@@ -592,6 +652,11 @@ static void ramoops_register_dummy(void)
 {
 	if (!mem_size)
 		return;
+	if (!ramoops_mem_reserved) {
+		pr_err("refusing unreserved memory region 0x%lx@0x%lx\n",
+				mem_size, mem_address);
+		return;
+	}
 
 	pr_info("using module parameters\n");
 
