@@ -67,6 +67,7 @@ struct synaptics_rmi4_virtual_key_map {
  * @cap_button_map: pointer to 0d button map
  */
 struct synaptics_dsx_board_data {
+	bool incell;
 	bool x_flip;
 	bool y_flip;
 	bool swap_axes;
