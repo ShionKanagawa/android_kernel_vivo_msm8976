@@ -17,6 +17,8 @@
 #include <linux/slab.h>
 #include <linux/hrtimer.h>
 #include <linux/of_device.h>
+#include <linux/of_gpio.h>
+#include <linux/gpio.h>
 #include <linux/spmi.h>
 #include <linux/qpnp/pwm.h>
 #include <linux/err.h>
@@ -61,6 +63,8 @@ struct qpnp_vib {
 	u8  reg_en_ctl;
 	u8  active_low;
 	u16 base;
+	int vdd_gpio;
+	bool gpio_vibrator;
 	int state;
 	int vtg_level;
 	int timeout;
@@ -145,6 +149,9 @@ static int qpnp_vib_set(struct qpnp_vib *vib, int on)
 {
 	int rc;
 	u8 val;
+
+	if (vib->gpio_vibrator)
+		return gpio_direction_output(vib->vdd_gpio, !!on);
 
 	if (on) {
 		if (vib->mode != QPNP_VIB_MANUAL)
@@ -250,6 +257,17 @@ static int qpnp_vib_parse_dt(struct qpnp_vib *vib)
 	const char *mode;
 	u32 temp_val;
 
+	if (of_find_property(spmi->dev.of_node, "vdd-gpio", NULL)) {
+		vib->vdd_gpio = of_get_named_gpio(spmi->dev.of_node,
+				"vdd-gpio", 0);
+		if (!gpio_is_valid(vib->vdd_gpio)) {
+			dev_err(&spmi->dev, "Unable to read vdd gpio: %d\n",
+					vib->vdd_gpio);
+			return vib->vdd_gpio;
+		}
+		vib->gpio_vibrator = true;
+	}
+
 	vib->timeout = QPNP_VIB_DEFAULT_TIMEOUT;
 	rc = of_property_read_u32(spmi->dev.of_node,
 			"qcom,vib-timeout-ms", &temp_val);
@@ -336,24 +354,41 @@ static int qpnp_vibrator_probe(struct spmi_device *spmi)
 		return -ENOMEM;
 
 	vib->spmi = spmi;
-
-	vib_resource = spmi_get_resource(spmi, 0, IORESOURCE_MEM, 0);
-	if (!vib_resource) {
-		dev_err(&spmi->dev, "Unable to get vibrator base address\n");
-		return -EINVAL;
-	}
-	vib->base = vib_resource->start;
-
 	rc = qpnp_vib_parse_dt(vib);
 	if (rc) {
 		dev_err(&spmi->dev, "DT parsing failed\n");
 		return rc;
 	}
 
-	rc = qpnp_vibrator_config(vib);
-	if (rc) {
-		dev_err(&spmi->dev, "vib config failed\n");
-		return rc;
+	if (vib->gpio_vibrator) {
+		rc = devm_gpio_request(&spmi->dev, vib->vdd_gpio,
+				"vib_vdd_gpio");
+		if (rc) {
+			dev_err(&spmi->dev, "Unable to request vdd gpio: %d\n",
+					rc);
+			return rc;
+		}
+
+		rc = gpio_direction_output(vib->vdd_gpio, 0);
+		if (rc) {
+			dev_err(&spmi->dev, "Unable to configure vdd gpio: %d\n",
+					rc);
+			return rc;
+		}
+	} else {
+		vib_resource = spmi_get_resource(spmi, 0, IORESOURCE_MEM, 0);
+		if (!vib_resource) {
+			dev_err(&spmi->dev,
+					"Unable to get vibrator base address\n");
+			return -EINVAL;
+		}
+		vib->base = vib_resource->start;
+
+		rc = qpnp_vibrator_config(vib);
+		if (rc) {
+			dev_err(&spmi->dev, "vib config failed\n");
+			return rc;
+		}
 	}
 
 	mutex_init(&vib->lock);
