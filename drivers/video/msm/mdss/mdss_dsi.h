@@ -406,8 +406,13 @@ struct mdss_dsi_ctrl_pdata {
 	int disp_te_gpio;
 	int rst_gpio;
 	int disp_en_gpio;
+	int disp_enp_gpio;
+	int disp_enn_gpio;
+	int lcm_1v8_enable_gpio;
+	bool double_enable_gpio;
 	int bklt_en_gpio;
 	int lcd_mode_sel_gpio;
+	const char *project_name;
 	int bklt_ctrl;	/* backlight ctrl */
 	bool pwm_pmi;
 	int pwm_period;

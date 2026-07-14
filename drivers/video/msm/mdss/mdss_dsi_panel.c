@@ -19,6 +19,7 @@
 #include <linux/delay.h>
 #include <linux/slab.h>
 #include <linux/leds.h>
+#include <linux/leds-lm3697.h>
 #include <linux/qpnp/pwm.h>
 #include <linux/err.h>
 #include <linux/string.h>
@@ -216,52 +217,75 @@ static int mdss_dsi_request_gpios(struct mdss_dsi_ctrl_pdata *ctrl_pdata)
 {
 	int rc = 0;
 
-	if (gpio_is_valid(ctrl_pdata->disp_en_gpio)) {
-		rc = gpio_request(ctrl_pdata->disp_en_gpio,
-						"disp_enable");
+	if (gpio_is_valid(ctrl_pdata->lcm_1v8_enable_gpio)) {
+		rc = gpio_request(ctrl_pdata->lcm_1v8_enable_gpio,
+						"lcm_1v8_enable");
 		if (rc) {
-			pr_err("request disp_en gpio failed, rc=%d\n",
-				       rc);
-			goto disp_en_gpio_err;
+			pr_err("request lcm 1v8 gpio failed, rc=%d\n", rc);
+			return rc;
 		}
 	}
-	rc = gpio_request(ctrl_pdata->rst_gpio, "disp_rst_n");
-	if (rc) {
-		pr_err("request reset gpio failed, rc=%d\n",
-			rc);
-		goto rst_gpio_err;
+
+	if (ctrl_pdata->double_enable_gpio) {
+		if (gpio_is_valid(ctrl_pdata->disp_enp_gpio)) {
+			rc = gpio_request(ctrl_pdata->disp_enp_gpio,
+						"disp_enp_enable");
+			if (rc)
+				goto gpio_err;
+		}
+		if (gpio_is_valid(ctrl_pdata->disp_enn_gpio)) {
+			rc = gpio_request(ctrl_pdata->disp_enn_gpio,
+						"disp_enn_enable");
+			if (rc)
+				goto gpio_err;
+		}
+	} else if (gpio_is_valid(ctrl_pdata->disp_en_gpio)) {
+		rc = gpio_request(ctrl_pdata->disp_en_gpio, "disp_enable");
+		if (rc)
+			goto gpio_err;
 	}
+
+	rc = gpio_request(ctrl_pdata->rst_gpio, "disp_rst_n");
+	if (rc)
+		goto gpio_err;
 	if (gpio_is_valid(ctrl_pdata->bklt_en_gpio)) {
 		rc = gpio_request(ctrl_pdata->bklt_en_gpio,
 						"bklt_enable");
-		if (rc) {
-			pr_err("request bklt gpio failed, rc=%d\n",
-				       rc);
-			goto bklt_en_gpio_err;
-		}
+		if (rc)
+			goto gpio_err;
 	}
 
 	if (gpio_is_valid(ctrl_pdata->lcd_mode_sel_gpio)) {
 		rc = gpio_request(ctrl_pdata->lcd_mode_sel_gpio, "mode_sel");
-		if (rc) {
-			pr_err("request dsc/dual mode gpio failed,rc=%d\n",
-								rc);
-			goto lcd_mode_sel_gpio_err;
-		}
+		if (rc)
+			goto gpio_err;
 	}
 
-	return rc;
+	return 0;
 
-lcd_mode_sel_gpio_err:
+gpio_err:
+	pr_err("request panel gpio failed, rc=%d\n", rc);
+	if (gpio_is_valid(ctrl_pdata->lcd_mode_sel_gpio))
+		gpio_free(ctrl_pdata->lcd_mode_sel_gpio);
 	if (gpio_is_valid(ctrl_pdata->bklt_en_gpio))
 		gpio_free(ctrl_pdata->bklt_en_gpio);
-bklt_en_gpio_err:
 	gpio_free(ctrl_pdata->rst_gpio);
-rst_gpio_err:
-	if (gpio_is_valid(ctrl_pdata->disp_en_gpio))
+	if (ctrl_pdata->double_enable_gpio) {
+		if (gpio_is_valid(ctrl_pdata->disp_enn_gpio))
+			gpio_free(ctrl_pdata->disp_enn_gpio);
+		if (gpio_is_valid(ctrl_pdata->disp_enp_gpio))
+			gpio_free(ctrl_pdata->disp_enp_gpio);
+	} else if (gpio_is_valid(ctrl_pdata->disp_en_gpio)) {
 		gpio_free(ctrl_pdata->disp_en_gpio);
-disp_en_gpio_err:
+	}
+	if (gpio_is_valid(ctrl_pdata->lcm_1v8_enable_gpio))
+		gpio_free(ctrl_pdata->lcm_1v8_enable_gpio);
 	return rc;
+}
+
+static bool mdss_dsi_is_pd1619(struct mdss_dsi_ctrl_pdata *ctrl)
+{
+	return ctrl->project_name && !strcmp(ctrl->project_name, "pd1619a");
 }
 
 int mdss_dsi_panel_reset(struct mdss_panel_data *pdata, int enable)
@@ -287,7 +311,8 @@ int mdss_dsi_panel_reset(struct mdss_panel_data *pdata, int enable)
 		return rc;
 	}
 
-	if (!gpio_is_valid(ctrl_pdata->disp_en_gpio)) {
+	if (!ctrl_pdata->double_enable_gpio &&
+		!gpio_is_valid(ctrl_pdata->disp_en_gpio)) {
 		pr_debug("%s:%d, reset line not configured\n",
 			   __func__, __LINE__);
 	}
@@ -307,7 +332,15 @@ int mdss_dsi_panel_reset(struct mdss_panel_data *pdata, int enable)
 			return rc;
 		}
 		if (!pinfo->cont_splash_enabled) {
-			if (gpio_is_valid(ctrl_pdata->disp_en_gpio)) {
+			if (gpio_is_valid(ctrl_pdata->lcm_1v8_enable_gpio)) {
+				rc = gpio_direction_output(
+					ctrl_pdata->lcm_1v8_enable_gpio, 1);
+				if (rc)
+					goto gpio_err;
+			}
+
+			if (!ctrl_pdata->double_enable_gpio &&
+				gpio_is_valid(ctrl_pdata->disp_en_gpio)) {
 				rc = gpio_direction_output(
 					ctrl_pdata->disp_en_gpio, 1);
 				if (rc) {
@@ -328,6 +361,24 @@ int mdss_dsi_panel_reset(struct mdss_panel_data *pdata, int enable)
 					pdata->panel_info.rst_seq[i]);
 				if (pdata->panel_info.rst_seq[++i])
 					usleep(pinfo->rst_seq[i] * 1000);
+			}
+
+			if (ctrl_pdata->double_enable_gpio) {
+				usleep_range(5000, 5100);
+				if (gpio_is_valid(ctrl_pdata->disp_enp_gpio)) {
+					rc = gpio_direction_output(
+						ctrl_pdata->disp_enp_gpio, 1);
+					if (rc)
+						goto gpio_err;
+				}
+				msleep(13);
+				if (gpio_is_valid(ctrl_pdata->disp_enn_gpio)) {
+					rc = gpio_direction_output(
+						ctrl_pdata->disp_enn_gpio, 1);
+					if (rc)
+						goto gpio_err;
+				}
+				msleep(13);
 			}
 
 			if (gpio_is_valid(ctrl_pdata->bklt_en_gpio)) {
@@ -364,16 +415,33 @@ int mdss_dsi_panel_reset(struct mdss_panel_data *pdata, int enable)
 			pr_debug("%s: Reset panel done\n", __func__);
 		}
 	} else {
+		gpio_set_value(ctrl_pdata->rst_gpio, 0);
+		gpio_free(ctrl_pdata->rst_gpio);
+		msleep(9);
+
 		if (gpio_is_valid(ctrl_pdata->bklt_en_gpio)) {
 			gpio_set_value((ctrl_pdata->bklt_en_gpio), 0);
 			gpio_free(ctrl_pdata->bklt_en_gpio);
 		}
-		if (gpio_is_valid(ctrl_pdata->disp_en_gpio)) {
+		if (ctrl_pdata->double_enable_gpio) {
+			if (gpio_is_valid(ctrl_pdata->disp_enn_gpio)) {
+				gpio_set_value(ctrl_pdata->disp_enn_gpio, 0);
+				gpio_free(ctrl_pdata->disp_enn_gpio);
+			}
+			msleep(16);
+			if (gpio_is_valid(ctrl_pdata->disp_enp_gpio)) {
+				gpio_set_value(ctrl_pdata->disp_enp_gpio, 0);
+				gpio_free(ctrl_pdata->disp_enp_gpio);
+			}
+			msleep(16);
+		} else if (gpio_is_valid(ctrl_pdata->disp_en_gpio)) {
 			gpio_set_value((ctrl_pdata->disp_en_gpio), 0);
 			gpio_free(ctrl_pdata->disp_en_gpio);
 		}
-		gpio_set_value((ctrl_pdata->rst_gpio), 0);
-		gpio_free(ctrl_pdata->rst_gpio);
+		if (gpio_is_valid(ctrl_pdata->lcm_1v8_enable_gpio)) {
+			gpio_set_value(ctrl_pdata->lcm_1v8_enable_gpio, 0);
+			gpio_free(ctrl_pdata->lcm_1v8_enable_gpio);
+		}
 		if (gpio_is_valid(ctrl_pdata->lcd_mode_sel_gpio))
 			gpio_free(ctrl_pdata->lcd_mode_sel_gpio);
 	}
@@ -384,8 +452,16 @@ gpio_err:
 	if (gpio_is_valid(ctrl_pdata->bklt_en_gpio))
 		gpio_free(ctrl_pdata->bklt_en_gpio);
 	gpio_free(ctrl_pdata->rst_gpio);
-	if (gpio_is_valid(ctrl_pdata->disp_en_gpio))
+	if (ctrl_pdata->double_enable_gpio) {
+		if (gpio_is_valid(ctrl_pdata->disp_enn_gpio))
+			gpio_free(ctrl_pdata->disp_enn_gpio);
+		if (gpio_is_valid(ctrl_pdata->disp_enp_gpio))
+			gpio_free(ctrl_pdata->disp_enp_gpio);
+	} else if (gpio_is_valid(ctrl_pdata->disp_en_gpio)) {
 		gpio_free(ctrl_pdata->disp_en_gpio);
+	}
+	if (gpio_is_valid(ctrl_pdata->lcm_1v8_enable_gpio))
+		gpio_free(ctrl_pdata->lcm_1v8_enable_gpio);
 	return rc;
 }
 
@@ -642,6 +718,10 @@ static void mdss_dsi_panel_bl_ctrl(struct mdss_panel_data *pdata,
 
 	ctrl_pdata = container_of(pdata, struct mdss_dsi_ctrl_pdata,
 				panel_data);
+	if (mdss_dsi_is_pd1619(ctrl_pdata)) {
+		lm3697_brightness_set(bl_level);
+		return;
+	}
 
 	/*
 	 * Some backlight controllers specify a minimum duty cycle
@@ -2405,6 +2485,8 @@ int mdss_dsi_panel_init(struct device_node *node,
 	}
 
 	pinfo = &ctrl_pdata->panel_data.panel_info;
+	of_property_read_string(node, "qcom,mdss-dsi-project-name",
+		&ctrl_pdata->project_name);
 
 	pr_debug("%s:%d\n", __func__, __LINE__);
 	pinfo->panel_name[0] = '\0';

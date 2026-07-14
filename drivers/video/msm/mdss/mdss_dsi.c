@@ -3179,11 +3179,33 @@ static int mdss_dsi_parse_ctrl_params(struct platform_device *ctrl_pdev,
 static int mdss_dsi_parse_gpio_params(struct platform_device *ctrl_pdev,
 	struct mdss_dsi_ctrl_pdata *ctrl_pdata)
 {
+	ctrl_pdata->lcm_1v8_enable_gpio = of_get_named_gpio(
+		ctrl_pdev->dev.of_node,
+		"qcom,platform-lcm-1v8-enable-gpio", 0);
+	if (!gpio_is_valid(ctrl_pdata->lcm_1v8_enable_gpio))
+		pr_info("%s: lcm 1v8 gpio not specified\n", __func__);
+
+	ctrl_pdata->double_enable_gpio = of_property_read_bool(
+		ctrl_pdev->dev.of_node, "qcom,platform-enp-enn-gpio");
+	if (ctrl_pdata->double_enable_gpio) {
+		ctrl_pdata->disp_enp_gpio = of_get_named_gpio(
+			ctrl_pdev->dev.of_node,
+			"qcom,platform-enable-enp-gpio", 0);
+		ctrl_pdata->disp_enn_gpio = of_get_named_gpio(
+			ctrl_pdev->dev.of_node,
+			"qcom,platform-enable-enn-gpio", 0);
+		if (!gpio_is_valid(ctrl_pdata->disp_enp_gpio))
+			pr_err("%s: ENP gpio not specified\n", __func__);
+		if (!gpio_is_valid(ctrl_pdata->disp_enn_gpio))
+			pr_err("%s: ENN gpio not specified\n", __func__);
+	}
+
 	/*
 	 * If disp_en_gpio has been set previously (disp_en_gpio > 0)
 	 *  while parsing the panel node, then do not override it
 	 */
-	if (ctrl_pdata->disp_en_gpio <= 0) {
+	if (!ctrl_pdata->double_enable_gpio &&
+		ctrl_pdata->disp_en_gpio <= 0) {
 		ctrl_pdata->disp_en_gpio = of_get_named_gpio(
 			ctrl_pdev->dev.of_node,
 			"qcom,platform-enable-gpio", 0);
