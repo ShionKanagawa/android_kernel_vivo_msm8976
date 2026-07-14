@@ -25,6 +25,7 @@
 #include <linux/module.h>
 #include <linux/slab.h>
 #include <linux/i2c.h>
+#include <linux/interrupt.h>
 #include <linux/delay.h>
 #include <linux/input.h>
 #include <linux/types.h>
@@ -327,6 +328,22 @@ static int synaptics_dsx_parse_dt(struct device *dev,
 
 	rmi4_pdata->x_flip = of_property_read_bool(np, "synaptics,x-flip");
 	rmi4_pdata->y_flip = of_property_read_bool(np, "synaptics,y-flip");
+	rmi4_pdata->incell = of_device_is_compatible(np,
+			"synaptics,synaptics-incell");
+
+	rmi4_pdata->power_delay_ms = 0;
+	rc = of_property_read_u32(np, "synaptics,power-delay-ms", &temp_val);
+	if (!rc)
+		rmi4_pdata->power_delay_ms = temp_val;
+	else if (rc != -EINVAL)
+		return rc;
+
+	rmi4_pdata->reset_active_ms = 0;
+	rc = of_property_read_u32(np, "synaptics,reset-active-ms", &temp_val);
+	if (!rc)
+		rmi4_pdata->reset_active_ms = temp_val;
+	else if (rc != -EINVAL)
+		return rc;
 
 	rmi4_pdata->disable_gpios = of_property_read_bool(np,
 			"synaptics,disable-gpios");
@@ -361,6 +378,18 @@ static int synaptics_dsx_parse_dt(struct device *dev,
 			"synaptics,reset-gpio", 0, &rmi4_pdata->reset_flags);
 	rmi4_pdata->irq_gpio = of_get_named_gpio_flags(np,
 			"synaptics,irq-gpio", 0, &rmi4_pdata->irq_flags);
+
+	if (rmi4_pdata->incell) {
+		rmi4_pdata->irq_flags = IRQF_ONESHOT | IRQF_TRIGGER_FALLING;
+
+		rc = of_property_read_u32(np, "lcd-dimension-x", &temp_val);
+		if (!rc)
+			rmi4_pdata->disp_maxx = temp_val - 1;
+
+		rc = of_property_read_u32(np, "lcd-dimension-y", &temp_val);
+		if (!rc)
+			rmi4_pdata->disp_maxy = temp_val - 1;
+	}
 
 	rc = synaptics_dsx_get_dt_coords(dev, "synaptics,display-coords",
 				rmi4_pdata, NULL);
@@ -505,6 +534,7 @@ MODULE_DEVICE_TABLE(i2c, synaptics_rmi4_id_table);
 #ifdef CONFIG_OF
 static struct of_device_id dsx_match_table[] = {
 	{ .compatible = "synaptics,dsx",},
+	{ .compatible = "synaptics,synaptics-incell",},
 	{ },
 };
 #else
