@@ -961,6 +961,11 @@ static int set_property_on_fg(struct smbchg_chip *chip,
 		pr_smb(PR_STATUS, "no bms psy found\n");
 		return -EINVAL;
 	}
+	if (!chip->bms_psy->set_property) {
+		pr_smb(PR_STATUS, "bms psy does not support setting prop %d\n",
+			prop);
+		return -EOPNOTSUPP;
+	}
 
 	ret.intval = val;
 	rc = chip->bms_psy->set_property(chip->bms_psy, prop, &ret);
