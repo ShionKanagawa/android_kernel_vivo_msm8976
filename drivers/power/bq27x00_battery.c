@@ -102,6 +102,7 @@ struct bq27x00_device_info {
 	struct device 		*dev;
 	int			id;
 	enum bq27x00_chip	chip;
+	const char		*battery_type;
 
 	struct bq27x00_reg_cache cache;
 	int charge_design_full;
@@ -135,6 +136,7 @@ static enum power_supply_property bq27x00_battery_props[] = {
 	POWER_SUPPLY_PROP_ENERGY_NOW,
 	POWER_SUPPLY_PROP_POWER_AVG,
 	POWER_SUPPLY_PROP_HEALTH,
+	POWER_SUPPLY_PROP_BATTERY_TYPE,
 };
 
 static enum power_supply_property bq27425_battery_props[] = {
@@ -675,6 +677,9 @@ static int bq27x00_battery_get_property(struct power_supply *psy,
 	case POWER_SUPPLY_PROP_HEALTH:
 		ret = bq27x00_simple_value(di->cache.health, val);
 		break;
+	case POWER_SUPPLY_PROP_BATTERY_TYPE:
+		val->strval = di->battery_type ?: "Unknown Battery";
+		break;
 	default:
 		return -EINVAL;
 	}
@@ -748,6 +753,10 @@ static void bq27x00_powersupply_unregister(struct bq27x00_device_info *di)
 static DEFINE_IDR(battery_id);
 static DEFINE_MUTEX(battery_mutex);
 
+static char *bq27546_bms_supplicants[] = {
+	"battery",
+};
+
 static int bq27x00_read_i2c(struct bq27x00_device_info *di, u8 reg, bool single)
 {
 	struct i2c_client *client = to_i2c_client(di->dev);
@@ -787,6 +796,7 @@ static int bq27x00_battery_probe(struct i2c_client *client,
 {
 	char *name;
 	struct bq27x00_device_info *di;
+	bool is_bq27546 = !strcmp(id->name, "bq27546-battery");
 	int num;
 	int retval = 0;
 
@@ -797,7 +807,10 @@ static int bq27x00_battery_probe(struct i2c_client *client,
 	if (num < 0)
 		return num;
 
-	name = kasprintf(GFP_KERNEL, "%s-%d", id->name, num);
+	if (is_bq27546)
+		name = kstrdup("bq_bms", GFP_KERNEL);
+	else
+		name = kasprintf(GFP_KERNEL, "%s-%d", id->name, num);
 	if (!name) {
 		dev_err(&client->dev, "failed to allocate device name\n");
 		retval = -ENOMEM;
@@ -816,6 +829,12 @@ static int bq27x00_battery_probe(struct i2c_client *client,
 	di->chip = id->driver_data;
 	di->bat.name = name;
 	di->bus.read = &bq27x00_read_i2c;
+	if (is_bq27546) {
+		di->battery_type = "bbk_pd1603_second_b_a8_3900mah";
+		di->bat.supplied_to = bq27546_bms_supplicants;
+		di->bat.num_supplicants =
+			ARRAY_SIZE(bq27546_bms_supplicants);
+	}
 
 	retval = bq27x00_powersupply_init(di);
 	if (retval)
@@ -857,6 +876,7 @@ static int bq27x00_battery_remove(struct i2c_client *client)
 static const struct i2c_device_id bq27x00_id[] = {
 	{ "bq27200", BQ27000 },	/* bq27200 is same as bq27000, but with i2c */
 	{ "bq27500", BQ27500 },
+	{ "bq27546-battery", BQ27500 },
 	{ "bq27425", BQ27425 },
 	{},
 };
