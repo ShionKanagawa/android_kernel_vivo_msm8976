@@ -3454,6 +3454,35 @@ static int synaptics_dsx_regulator_configure(struct synaptics_rmi4_data
 			*rmi4_data)
 {
 	int retval;
+	const struct synaptics_dsx_board_data *bdata =
+			rmi4_data->hw_if->board_data;
+
+	if (bdata->incell) {
+		rmi4_data->regulator_vdd = regulator_get(
+				rmi4_data->pdev->dev.parent, "vcc_i2c");
+		if (IS_ERR(rmi4_data->regulator_vdd)) {
+			retval = PTR_ERR(rmi4_data->regulator_vdd);
+			rmi4_data->regulator_vdd = NULL;
+			dev_err(rmi4_data->pdev->dev.parent,
+					"%s: Failed to get regulator vcc_i2c\n",
+					__func__);
+			return retval;
+		}
+
+		retval = regulator_set_optimum_mode(rmi4_data->regulator_vdd,
+				30000);
+		if (retval < 0) {
+			dev_err(rmi4_data->pdev->dev.parent,
+					"%s: Failed to set vcc_i2c load\n",
+					__func__);
+			regulator_put(rmi4_data->regulator_vdd);
+			rmi4_data->regulator_vdd = NULL;
+			return retval;
+		}
+
+		return 0;
+	}
+
 	rmi4_data->regulator_vdd = regulator_get(rmi4_data->pdev->dev.parent,
 			"vdd");
 	if (IS_ERR(rmi4_data->regulator_vdd)) {
@@ -3481,6 +3510,8 @@ static int synaptics_dsx_regulator_enable(struct synaptics_rmi4_data
 			*rmi4_data, bool on)
 {
 	int retval;
+	const struct synaptics_dsx_board_data *bdata =
+			rmi4_data->hw_if->board_data;
 
 	if (on) {
 		retval = regulator_enable(rmi4_data->regulator_vdd);
@@ -3490,18 +3521,21 @@ static int synaptics_dsx_regulator_enable(struct synaptics_rmi4_data
 				__func__);
 			return retval;
 		}
-		retval = regulator_enable(rmi4_data->regulator_avdd);
-		if (retval) {
-			dev_err(rmi4_data->pdev->dev.parent,
-				"%s: Failed to enable regulator avdd\n",
-				__func__);
-			regulator_disable(rmi4_data->regulator_vdd);
-			return retval;
+		if (!bdata->incell) {
+			retval = regulator_enable(rmi4_data->regulator_avdd);
+			if (retval) {
+				dev_err(rmi4_data->pdev->dev.parent,
+					"%s: Failed to enable regulator avdd\n",
+					__func__);
+				regulator_disable(rmi4_data->regulator_vdd);
+				return retval;
+			}
 		}
-		msleep(rmi4_data->hw_if->board_data->power_delay_ms);
+		msleep(bdata->power_delay_ms);
 	} else {
 		regulator_disable(rmi4_data->regulator_vdd);
-		regulator_disable(rmi4_data->regulator_avdd);
+		if (!bdata->incell)
+			regulator_disable(rmi4_data->regulator_avdd);
 	}
 
 	return 0;
@@ -3625,6 +3659,9 @@ static int synaptics_rmi4_probe(struct platform_device *pdev)
 			goto err_config_gpio;
 		}
 	}
+
+	if (bdata->incell)
+		msleep(500);
 
 	if (bdata->fw_name) {
 		len = strlen(bdata->fw_name);
@@ -3780,11 +3817,15 @@ err_config_gpio:
 	}
 
 err_set_gpio:
-	regulator_disable(rmi4_data->regulator_vdd);
-	regulator_disable(rmi4_data->regulator_avdd);
+	synaptics_dsx_regulator_enable(rmi4_data, false);
 err_regulator_enable:
-	regulator_put(rmi4_data->regulator_vdd);
-	regulator_put(rmi4_data->regulator_avdd);
+	if (rmi4_data->regulator_vdd) {
+		if (bdata->incell)
+			regulator_set_optimum_mode(rmi4_data->regulator_vdd, 0);
+		regulator_put(rmi4_data->regulator_vdd);
+	}
+	if (rmi4_data->regulator_avdd)
+		regulator_put(rmi4_data->regulator_avdd);
 err_regulator_configure:
 	kfree(rmi4_data->write_buf);
 err_write_buf_alloc:
@@ -3874,6 +3915,8 @@ static int synaptics_rmi4_remove(struct platform_device *pdev)
 
 	if (rmi4_data->regulator_vdd) {
 		regulator_disable(rmi4_data->regulator_vdd);
+		if (bdata->incell)
+			regulator_set_optimum_mode(rmi4_data->regulator_vdd, 0);
 		regulator_put(rmi4_data->regulator_vdd);
 	}
 
