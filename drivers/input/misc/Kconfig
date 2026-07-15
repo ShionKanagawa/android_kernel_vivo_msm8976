@@ -863,5 +863,18 @@ config SENSORS_ISL29044A
 	help
 	 This option enables support for the INTERSIL ISL29044A P/L sensor.
 
-endif
+config VIVO_FP_ID
+	tristate "Vivo fingerprint module identification"
+	depends on OF && GPIOLIB && REGULATOR
+	help
+	  Identify the fingerprint module fitted to the Vivo PD1619 and expose
+	  the result through the stock /sys/fp_id/fp_id interface.
 
+config FINGERPRINT_FPC1245
+	tristate "FPC1245 TEE resource driver"
+	depends on SPI && OF && GPIOLIB && REGULATOR
+	help
+	  Provide the power, interrupt, input and sysfs interface used by the
+	  closed FPC1245 TEE fingerprint HAL on the Vivo PD1619.
+
+endif
