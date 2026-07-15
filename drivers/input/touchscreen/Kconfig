@@ -1073,4 +1073,11 @@ config TOUCHSCREEN_IT7260_I2C
 	  To compile this driver as a module, choose M here: the
 	  module will be called it7258_ts_i2c.
 
+config TOUCHSCREEN_CYTTSP_BUTTON
+	tristate "Cypress capacitive buttons"
+	depends on I2C && GPIOLIB
+	help
+	  Enable the standalone Cypress capacitive button controller used
+	  for the menu, home and back keys on the Vivo PD1619.
+
 endif
