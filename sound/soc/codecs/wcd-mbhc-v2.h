@@ -369,6 +369,8 @@ struct wcd_mbhc_cb {
 struct wcd_mbhc {
 	/* Delayed work to report long button press */
 	struct delayed_work mbhc_btn_dwork;
+	/* Vivo boards use a dedicated active-low mechanical jack GPIO. */
+	struct delayed_work headset_gpio_dwork;
 	int buttons_pressed;
 	struct wcd_mbhc_config *mbhc_cfg;
 	const struct wcd_mbhc_cb *mbhc_cb;
@@ -392,6 +394,11 @@ struct wcd_mbhc {
 	bool is_extn_cable;
 	bool skip_imped_detection;
 	bool is_btn_already_regd;
+	bool headset_gpio_irq_requested;
+	bool headset_gpio_irq_enabled;
+	bool headset_gpio_irq_wake_enabled;
+	int headset_gpio;
+	int headset_gpio_irq;
 
 	struct snd_soc_codec *codec;
 	/* Work to perform MBHC Firmware Read */
