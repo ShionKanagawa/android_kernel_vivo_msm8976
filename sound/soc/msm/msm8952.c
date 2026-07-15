@@ -27,6 +27,7 @@
 #include <sound/jack.h>
 #include <sound/q6afe-v2.h>
 #include <sound/q6core.h>
+#include <sound/vivo-soc-core.h>
 #include <soc/qcom/socinfo.h>
 #include "qdsp6v2/msm-pcm-routing-v2.h"
 #include "msm-audio-pinctrl.h"
@@ -69,6 +70,13 @@ static int mi2s_rx_bit_format = SNDRV_PCM_FORMAT_S16_LE;
 static atomic_t quat_mi2s_clk_ref;
 static atomic_t quin_mi2s_clk_ref;
 static atomic_t auxpcm_mi2s_clk_ref;
+
+static int msm8952_pd1619_quin_clock_enable(
+		struct msm8916_asoc_mach_data *pdata, bool enable);
+static int msm_quin_mi2s_clock_get(struct snd_kcontrol *kcontrol,
+		struct snd_ctl_elem_value *ucontrol);
+static int msm_quin_mi2s_clock_put(struct snd_kcontrol *kcontrol,
+		struct snd_ctl_elem_value *ucontrol);
 
 static int msm8952_enable_dig_cdc_clk(struct snd_soc_codec *codec, int enable,
 					bool dapm);
@@ -426,9 +434,11 @@ int is_us_eu_switch_gpio_support(struct platform_device *pdev,
 			ret = msm_get_gpioset_index(CLIENT_WCD_INT,
 							"us_eu_gpio");
 			if (ret < 0) {
-				pr_err("%s: gpio set name does not exist: %s",
-							__func__, "us_eu_gpio");
-				return ret;
+				dev_warn(&pdev->dev,
+					"gpio set %s is unavailable; disabling US/EU headset switching\n",
+					"us_eu_gpio");
+				pdata->us_euro_gpio = -EINVAL;
+				return 0;
 			}
 			mbhc_cfg.swap_gnd_mic = msm8952_swap_gnd_mic;
 		}
@@ -1068,6 +1078,8 @@ static const struct soc_enum msm_btsco_enum[] = {
 };
 
 static const struct snd_kcontrol_new msm_snd_controls[] = {
+	SOC_SINGLE_BOOL_EXT("Vivo MI2S Clock", 0,
+			msm_quin_mi2s_clock_get, msm_quin_mi2s_clock_put),
 	SOC_ENUM_EXT("MI2S_RX Format", msm_snd_enum[0],
 			mi2s_rx_bit_format_get, mi2s_rx_bit_format_put),
 	SOC_ENUM_EXT("MI2S_TX Channels", msm_snd_enum[1],
@@ -1772,6 +1784,162 @@ static struct snd_soc_ops msm8952_quin_mi2s_be_ops = {
 	.hw_params = msm_mi2s_snd_hw_params,
 	.shutdown = msm_quin_mi2s_snd_shutdown,
 };
+
+/* Q6 owns the QUIN clock; the machine driver only exposes its pins. */
+static int msm8952_pd1619_quin_startup(struct snd_pcm_substream *substream)
+{
+	struct snd_soc_pcm_runtime *rtd = substream->private_data;
+	struct msm8916_asoc_mach_data *pdata =
+			snd_soc_card_get_drvdata(rtd->card);
+	int val;
+
+	if (!q6core_is_adsp_ready())
+		return -EINVAL;
+
+	if (!pdata->vaddr_gpio_mux_quin_ctl)
+		return -EINVAL;
+
+	val = ioread32(pdata->vaddr_gpio_mux_quin_ctl);
+	iowrite32(val | 0x1, pdata->vaddr_gpio_mux_quin_ctl);
+
+	return msm_gpioset_activate(CLIENT_WCD_INT, "quin_i2s");
+}
+
+static void msm8952_pd1619_quin_shutdown(
+		struct snd_pcm_substream *substream)
+{
+	int ret;
+
+	ret = msm_gpioset_suspend(CLIENT_WCD_INT, "quin_i2s");
+	if (ret < 0)
+		pr_err("%s: failed to suspend quin_i2s gpios: %d\n",
+				__func__, ret);
+}
+
+static int msm8952_pd1619_quin_hw_params(
+		struct snd_pcm_substream *substream,
+		struct snd_pcm_hw_params *params)
+{
+	struct snd_soc_pcm_runtime *rtd = substream->private_data;
+	int ret;
+
+	ret = msm_mi2s_snd_hw_params(substream, params);
+	if (ret < 0)
+		return ret;
+
+	ret = snd_soc_dai_set_fmt(rtd->codec_dai,
+			SND_SOC_DAIFMT_CBS_CFS);
+	if (ret < 0)
+		return ret;
+
+	return snd_soc_dai_set_fmt(rtd->cpu_dai,
+			SND_SOC_DAIFMT_CBS_CFS);
+}
+
+static int msm8952_pd1619_quin_prepare(struct snd_pcm_substream *substream)
+{
+	return 0;
+}
+
+static struct snd_soc_ops msm8952_pd1619_quin_mi2s_be_ops = {
+	.startup = msm8952_pd1619_quin_startup,
+	.shutdown = msm8952_pd1619_quin_shutdown,
+	.hw_params = msm8952_pd1619_quin_hw_params,
+	.prepare = msm8952_pd1619_quin_prepare,
+};
+
+extern int tfa98xx_init(int force);
+
+static int msm8952_pd1619_quin_clock_enable(
+		struct msm8916_asoc_mach_data *pdata, bool enable)
+{
+	union afe_port_config config = { };
+	const int port_id = AFE_PORT_ID_QUINARY_MI2S_RX;
+	int ret;
+	int val;
+
+	if (!q6core_is_adsp_ready())
+		return -EINVAL;
+
+	if (!enable) {
+		ret = afe_close(port_id);
+		if (ret < 0)
+			return ret;
+
+		mi2s_rx_clk.enable = 0;
+		mi2s_rx_clk.clk_id = msm8952_get_clk_id(port_id);
+		ret = afe_set_lpass_clock_v2(port_id, &mi2s_rx_clk);
+		if (ret < 0)
+			return ret;
+
+		return msm_gpioset_suspend(CLIENT_WCD_INT, "quin_i2s");
+	}
+
+	if (!pdata->vaddr_gpio_mux_quin_ctl)
+		return -EINVAL;
+
+	val = ioread32(pdata->vaddr_gpio_mux_quin_ctl);
+	iowrite32(val | 0x1, pdata->vaddr_gpio_mux_quin_ctl);
+
+	mi2s_rx_clk.enable = 1;
+	mi2s_rx_clk.clk_id = msm8952_get_clk_id(port_id);
+	mi2s_rx_clk.clk_freq_in_hz = Q6AFE_LPASS_IBIT_CLK_1_P536_MHZ;
+	ret = afe_set_lpass_clock_v2(port_id, &mi2s_rx_clk);
+	if (ret < 0)
+		return ret;
+
+	ret = msm_gpioset_activate(CLIENT_WCD_INT, "quin_i2s");
+	if (ret < 0)
+		goto disable_clock;
+
+	config.i2s.i2s_cfg_minor_version = AFE_API_VERSION_I2S_CONFIG;
+	config.i2s.bit_width = 16;
+	config.i2s.channel_mode = AFE_PORT_I2S_SD0;
+	config.i2s.mono_stereo = AFE_PORT_I2S_STEREO;
+	config.i2s.ws_src = AFE_PORT_CONFIG_I2S_WS_SRC_INTERNAL;
+	config.i2s.sample_rate = 48000;
+	config.i2s.data_format = AFE_LINEAR_PCM_DATA;
+	return afe_port_start(port_id, &config, 48000);
+
+disable_clock:
+	mi2s_rx_clk.enable = 0;
+	afe_set_lpass_clock_v2(port_id, &mi2s_rx_clk);
+	return ret;
+}
+
+static int msm_quin_mi2s_clock_get(struct snd_kcontrol *kcontrol,
+		struct snd_ctl_elem_value *ucontrol)
+{
+	ucontrol->value.integer.value[0] =
+		atomic_read(&quin_mi2s_clk_ref) > 0;
+	return 0;
+}
+
+static int msm_quin_mi2s_clock_put(struct snd_kcontrol *kcontrol,
+		struct snd_ctl_elem_value *ucontrol)
+{
+	struct snd_soc_codec *codec = snd_kcontrol_chip(kcontrol);
+	struct msm8916_asoc_mach_data *pdata;
+	bool enable = !!ucontrol->value.integer.value[0];
+	int ret;
+
+	if (!codec || !codec->card)
+		return -ENODEV;
+
+	if ((atomic_read(&quin_mi2s_clk_ref) > 0) == enable)
+		return 0;
+
+	pdata = snd_soc_card_get_drvdata(codec->card);
+	if (!pdata)
+		return -ENODEV;
+
+	ret = msm8952_pd1619_quin_clock_enable(pdata, enable);
+	if (ret < 0)
+		return ret;
+
+	atomic_set(&quin_mi2s_clk_ref, enable);
+	return 1;
+}
 
 static struct snd_soc_ops msm8952_sec_mi2s_be_ops = {
 	.startup = msm_sec_mi2s_snd_startup,
@@ -2591,6 +2759,101 @@ static struct snd_soc_dai_link msm8952_dai[] = {
 	},
 };
 
+struct msm8952_dynamic_dai_link {
+	const char *id;
+	struct snd_soc_dai_link dai_link;
+};
+
+static const struct msm8952_dynamic_dai_link pd1619_dynamic_dai_links[] = {
+	{
+		.id = "qcom,mi2s-quin-spkl-rx",
+		.dai_link = {
+			.name = "VIVO_SmartPA_L_Playback",
+			.stream_name = "SmartPA Playback left",
+			.cpu_dai_name = "vivo-snd-soc-dummy-dai-rx",
+			.codec_name = "tfa98xx.1-0036",
+			.codec_dai_name = "SmartPA left",
+			.no_pcm = 1,
+			.ignore_suspend = 1,
+			.ignore_pmdown_time = 1,
+		},
+	},
+	{
+		.id = "qcom,mi2s-quin-spkr-rx",
+		.dai_link = {
+			.name = "VIVO_SmartPA_R_Playback",
+			.stream_name = "SmartPA Playback right",
+			.cpu_dai_name = "vivo-snd-soc-dummy-dai-rx",
+			.codec_name = "tfa98xx.1-0034",
+			.codec_dai_name = "SmartPA right",
+			.no_pcm = 1,
+			.ignore_suspend = 1,
+			.ignore_pmdown_time = 1,
+		},
+	},
+};
+
+static int msm8952_populate_pd1619_dai_links(struct platform_device *pdev,
+		struct snd_soc_card *card)
+{
+	struct device_node *np = pdev->dev.of_node;
+	struct snd_soc_dai_link *dai_links;
+	const char *id;
+	int count, i, j, num_links;
+
+	count = of_property_count_strings(np, "qcom,msm-dynamic-dai-links");
+	if (count <= 0)
+		return 0;
+
+	dai_links = devm_kzalloc(&pdev->dev,
+		(sizeof(msm8952_dai) + count * sizeof(*dai_links)),
+		GFP_KERNEL);
+	if (!dai_links)
+		return -ENOMEM;
+
+	memcpy(dai_links, msm8952_dai, sizeof(msm8952_dai));
+	num_links = ARRAY_SIZE(msm8952_dai);
+
+	for (i = 0; i < ARRAY_SIZE(msm8952_dai); i++) {
+		if (dai_links[i].be_id == MSM_BACKEND_DAI_QUINARY_MI2S_RX) {
+			dai_links[i].codec_name = "vivo-snd-soc-dummy";
+			dai_links[i].codec_dai_name =
+				"vivo-snd-soc-dummy-dai-rx";
+			dai_links[i].ops = &msm8952_pd1619_quin_mi2s_be_ops;
+		} else if (dai_links[i].be_id ==
+				MSM_BACKEND_DAI_QUINARY_MI2S_TX) {
+			dai_links[i].codec_name = "vivo-snd-soc-dummy";
+			dai_links[i].codec_dai_name =
+				"vivo-snd-soc-dummy-dai-tx";
+			dai_links[i].ops = &msm8952_pd1619_quin_mi2s_be_ops;
+		}
+	}
+
+	for (i = 0; i < count; i++) {
+		if (of_property_read_string_index(np,
+				"qcom,msm-dynamic-dai-links", i, &id))
+			return -EINVAL;
+
+		for (j = 0; j < ARRAY_SIZE(pd1619_dynamic_dai_links); j++) {
+			if (strcmp(id, pd1619_dynamic_dai_links[j].id))
+				continue;
+
+			dai_links[num_links++] =
+				pd1619_dynamic_dai_links[j].dai_link;
+			break;
+		}
+
+		if (j == ARRAY_SIZE(pd1619_dynamic_dai_links))
+			dev_info(&pdev->dev,
+				"deferring unsupported dynamic DAI link %s\n", id);
+	}
+
+	card->dai_link = dai_links;
+	card->num_links = num_links;
+	card->late_probe = init_vivo_soc_dais;
+	return 0;
+}
+
 static int msm8952_wsa881x_init(struct snd_soc_dapm_context *dapm)
 {
 	return 0;
@@ -3157,6 +3420,9 @@ static int msm8952_asoc_machine_probe(struct platform_device *pdev)
 	card->dev = &pdev->dev;
 	platform_set_drvdata(pdev, card);
 	snd_soc_card_set_drvdata(card, pdata);
+	ret = msm8952_populate_pd1619_dai_links(pdev, card);
+	if (ret)
+		goto err;
 	ret = snd_soc_of_parse_card_name(card, "qcom,model");
 	if (ret)
 		goto err;
@@ -3190,6 +3456,25 @@ static int msm8952_asoc_machine_probe(struct platform_device *pdev)
 			ret);
 		goto err;
 	}
+
+	if (card->late_probe == init_vivo_soc_dais) {
+		ret = msm8952_pd1619_quin_clock_enable(pdata, true);
+		if (ret) {
+			dev_err(&pdev->dev,
+				"SmartPA calibration clock failed: %d\n", ret);
+		} else {
+			dev_info(&pdev->dev, "SmartPA calibration start\n");
+			msleep(50);
+			tfa98xx_init(0);
+			ret = afe_close(AFE_PORT_ID_QUINARY_MI2S_RX);
+			if (ret < 0)
+				dev_err(&pdev->dev,
+					"SmartPA calibration port close failed: %d\n",
+					ret);
+			atomic_set(&quin_mi2s_clk_ref, 1);
+			dev_info(&pdev->dev, "SmartPA calibration done\n");
+		}
+	}
 	return 0;
 err:
 	if (pdata->vaddr_gpio_mux_spkr_ctl)
@@ -3217,6 +3502,9 @@ static int msm8952_asoc_machine_remove(struct platform_device *pdev)
 	struct snd_soc_card *card = platform_get_drvdata(pdev);
 	struct msm8916_asoc_mach_data *pdata = snd_soc_card_get_drvdata(card);
 	int i;
+
+	if (card->late_probe == init_vivo_soc_dais)
+		deinit_vivo_soc_dais();
 
 	if (pdata->vaddr_gpio_mux_spkr_ctl)
 		iounmap(pdata->vaddr_gpio_mux_spkr_ctl);

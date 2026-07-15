@@ -62,5 +62,18 @@ source "sound/soc/codecs/Kconfig"
 # generic frame-work
 source "sound/soc/generic/Kconfig"
 
-endif	# SND_SOC
+config VIVO_SOC_CORE
+	bool "Vivo ASoC codec bridge"
+	help
+	  Register the Vivo dummy DAIs used to fan a Qualcomm MI2S backend out
+	  to optional Hi-Fi and SmartPA codecs.
 
+config SND_SOC_TFA98XX_VIVO
+	bool "Vivo NXP TFA98xx SmartPA support"
+	depends on I2C
+	select VIVO_SOC_CORE
+	help
+	  Enable the Vivo/NXP TFA98xx codec driver used by PD1619's left and
+	  right speaker amplifiers.
+
+endif	# SND_SOC
