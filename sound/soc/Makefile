@@ -33,3 +33,5 @@ obj-$(CONFIG_SND_SOC)	+= sh/
 obj-$(CONFIG_SND_SOC)	+= tegra/
 obj-$(CONFIG_SND_SOC)	+= txx9/
 obj-$(CONFIG_SND_SOC)	+= ux500/
+obj-$(CONFIG_VIVO_SOC_CORE) += vivo-soc-core.o
+obj-$(CONFIG_SND_SOC_TFA98XX_VIVO) += vivo/tfa98xx/
