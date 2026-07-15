@@ -64,6 +64,8 @@ static LIST_HEAD(tfa98xx_list);
 
 static int smart_pa_switch_enable;
 static int smart_pa_mode_select;
+static int ear_spk_gp;
+static bool smart_gpio_control_registered;
 
 static int tfa98xx_i2c_check(struct tfa98xx *tfa98xx)
 {
@@ -1050,6 +1052,46 @@ static const struct snd_kcontrol_new tfa98xx_codec_controls[] = {
 				smart_pa_mode_get, smart_pa_mode_put),
 };
 
+static const char * const smart_gpio_text[] = { "OFF", "ON" };
+
+static const struct soc_enum smart_gpio_enum =
+	SOC_ENUM_SINGLE_EXT(ARRAY_SIZE(smart_gpio_text), smart_gpio_text);
+
+static int smart_pa_gpio_get(struct snd_kcontrol *kcontrol,
+		struct snd_ctl_elem_value *ucontrol)
+{
+	ucontrol->value.enumerated.item[0] = ear_spk_gp;
+	return 0;
+}
+
+static int smart_pa_gpio_put(struct snd_kcontrol *kcontrol,
+		struct snd_ctl_elem_value *ucontrol)
+{
+	struct tfa98xx *tfa98xx;
+	int enable = !!ucontrol->value.enumerated.item[0];
+
+	ear_spk_gp = enable;
+	pr_info("%s: smart gpio %s\n", __func__, enable ? "ON" : "OFF");
+
+	list_for_each_entry(tfa98xx, &tfa98xx_list, list) {
+		int value;
+
+		if (!gpio_is_valid(tfa98xx->tfa98xx_ear_gpio))
+			continue;
+
+		value = !!tfa98xx->tfa98xx_ear_gpio_flags;
+		if (enable)
+			value = !value;
+		gpio_direction_output(tfa98xx->tfa98xx_ear_gpio, value);
+	}
+
+	return 0;
+}
+
+static const struct snd_kcontrol_new smart_gpio_control =
+	SOC_ENUM_EXT("Smart GPIO", smart_gpio_enum,
+			smart_pa_gpio_get, smart_pa_gpio_put);
+
 static int smart_pa_get_switch_mixer(struct snd_kcontrol *kcontrol,
 				struct snd_ctl_elem_value *ucontrol)
 {
@@ -1237,6 +1279,13 @@ static int tfa98xx_probe(struct snd_soc_codec *codec)
 	ret = tfa98xx_add_suffix_topology(tfa98xx);
 	if (ret)
 		return ret;
+	if (!smart_gpio_control_registered) {
+		ret = snd_soc_add_card_controls(codec->card,
+				&smart_gpio_control, 1);
+		if (ret)
+			return ret;
+		smart_gpio_control_registered = true;
+	}
 
 
 	tfa98xx->mtp_backup = 0;
