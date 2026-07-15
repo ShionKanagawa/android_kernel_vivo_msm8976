@@ -76,4 +76,11 @@ config SND_SOC_TFA98XX_VIVO
 	  Enable the Vivo/NXP TFA98xx codec driver used by PD1619's left and
 	  right speaker amplifiers.
 
+config SND_SOC_VIVO_PD1619_HIFI_SWITCH
+	bool "Vivo PD1619 analog headphone path switch"
+	depends on OF && GPIOLIB
+	help
+	  Select the normal Cajon codec path at boot using the analog switch
+	  GPIO described by the stock PD1619 device tree.
+
 endif	# SND_SOC

@@ -431,15 +431,24 @@ int is_us_eu_switch_gpio_support(struct platform_device *pdev,
 					pdata->us_euro_gpio);
 			return -EINVAL;
 		} else {
-			ret = msm_get_gpioset_index(CLIENT_WCD_INT,
-							"us_eu_gpio");
-			if (ret < 0) {
-				dev_warn(&pdev->dev,
-					"gpio set %s is unavailable; disabling US/EU headset switching\n",
-					"us_eu_gpio");
-				pdata->us_euro_gpio = -EINVAL;
-				return 0;
+			/*
+			 * PD1619's stock DT exposes the switch GPIO directly but does
+			 * not list a matching us_eu_gpio entry in qcom,msm-gpios.
+			 * Keep it as a normal GPIO instead of requiring the CAF
+			 * audio-pinctrl wrapper.
+			 */
+			ret = devm_gpio_request_one(&pdev->dev,
+						    pdata->us_euro_gpio,
+						    GPIOF_OUT_INIT_LOW,
+						    "us-euro-switch");
+			if (ret) {
+				dev_err(&pdev->dev,
+					"failed to request US/EU GPIO %d: %d\n",
+					pdata->us_euro_gpio, ret);
+				return ret;
 			}
+			dev_info(&pdev->dev, "using direct US/EU GPIO %d\n",
+				 pdata->us_euro_gpio);
 			mbhc_cfg.swap_gnd_mic = msm8952_swap_gnd_mic;
 		}
 	}
@@ -1770,7 +1779,7 @@ static int msm_audrx_init(struct snd_soc_pcm_runtime *rtd)
 			return ret;
 		}
 	}
-	return msm8x16_wcd_hs_detect(codec, &mbhc_cfg);
+	return ret;
 }
 
 static struct snd_soc_ops msm8952_quat_mi2s_be_ops = {
@@ -2943,7 +2952,7 @@ static bool msm8952_swap_gnd_mic(struct snd_soc_codec *codec)
 {
 	struct snd_soc_card *card = codec->card;
 	struct msm8916_asoc_mach_data *pdata = snd_soc_card_get_drvdata(card);
-	int value, ret;
+	int value;
 
 	pr_debug("%s: configure gpios for US_EU\n", __func__);
 
@@ -2952,21 +2961,13 @@ static bool msm8952_swap_gnd_mic(struct snd_soc_codec *codec)
 		return false;
 	}
 	value = gpio_get_value_cansleep(pdata->us_euro_gpio);
-	ret = msm_gpioset_activate(CLIENT_WCD_INT, "us_eu_gpio");
-	if (ret < 0) {
-		pr_err("%s: gpio set cannot be activated %sd",
-				__func__, "us_eu_gpio");
+	if (gpio_direction_output(pdata->us_euro_gpio, !value)) {
+		pr_err("%s: failed to drive US/EU GPIO %d\n", __func__,
+		       pdata->us_euro_gpio);
 		return false;
 	}
-	gpio_set_value_cansleep(pdata->us_euro_gpio, !value);
-	pr_debug("%s: swap select switch %d to %d\n", __func__, value, !value);
-
-	ret = msm_gpioset_suspend(CLIENT_WCD_INT, "us_eu_gpio");
-	if (ret < 0) {
-		pr_err("%s: gpio set cannot be de-activated %sd",
-				__func__, "us_eu_gpio");
-		return false;
-	}
+	pr_info("%s: swap select switch %d to %d\n", __func__, value,
+		!value);
 
 	return true;
 }

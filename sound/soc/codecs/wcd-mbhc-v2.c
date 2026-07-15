@@ -23,8 +23,10 @@
 #include <linux/pm_runtime.h>
 #include <linux/kernel.h>
 #include <linux/input.h>
+#include <linux/interrupt.h>
 #include <linux/firmware.h>
 #include <linux/completion.h>
+#include <linux/pinctrl/consumer.h>
 #include <glink_private.h>
 #include <sound/soc.h>
 #include <sound/jack.h>
@@ -55,6 +57,9 @@
 #define WCD_MBHC_BTN_PRESS_COMPL_TIMEOUT_MS  50
 #define ANC_DETECT_RETRY_CNT 7
 #define WCD_MBHC_SPL_HS_CNT  1
+#define WCD_MBHC_GPIO_DEBOUNCE_MS 50
+#define WCD_MBHC_GPIO_STABLE_READS 5
+#define WCD_MBHC_GPIO_SAMPLE_US 5000
 
 static int det_extn_cable_en;
 module_param(det_extn_cable_en, int,
@@ -1118,6 +1123,7 @@ static void wcd_correct_swch_plug(struct work_struct *work)
 	bool wrk_complete = false;
 	int pt_gnd_mic_swap_cnt = 0;
 	int no_gnd_mic_swap_cnt = 0;
+	bool gnd_mic_swapped = false;
 	bool is_pa_on = false, spl_hs = false;
 	bool micbias2 = false;
 	bool micbias1 = false;
@@ -1288,6 +1294,7 @@ correct_plug_type:
 				 */
 				if (mbhc->mbhc_cfg->swap_gnd_mic &&
 					mbhc->mbhc_cfg->swap_gnd_mic(codec)) {
+					gnd_mic_swapped = true;
 					pr_debug("%s: US_EU gpio present,flip switch\n"
 						, __func__);
 					continue;
@@ -1354,6 +1361,22 @@ correct_plug_type:
 	}
 
 report:
+	/*
+	 * Vivo's MBHC implementation uses a private impedance classifier after
+	 * switching CTIA/OMTP. Public CAF instead leaves this board classified as
+	 * HIGH_HPH or GND_MIC_SWAP even though the dedicated jack GPIO confirms a
+	 * physical headset. Keep the fallback scoped to that proven Vivo path.
+	 */
+	if (mbhc->headset_gpio_irq_requested && gnd_mic_swapped &&
+	    (plug_type == MBHC_PLUG_TYPE_HIGH_HPH ||
+	     plug_type == MBHC_PLUG_TYPE_GND_MIC_SWAP)) {
+		dev_info(codec->dev,
+			 "Vivo headset fallback after US/EU switch (CAF type %d)\n",
+			 plug_type);
+		plug_type = MBHC_PLUG_TYPE_HEADSET;
+		wrk_complete = false;
+	}
+
 	if (wcd_swch_level_remove(mbhc)) {
 		pr_debug("%s: Switch level is low\n", __func__);
 		goto exit;
@@ -1395,10 +1418,7 @@ exit:
 static void wcd_mbhc_detect_plug_type(struct wcd_mbhc *mbhc)
 {
 	struct snd_soc_codec *codec = mbhc->codec;
-	enum wcd_mbhc_plug_type plug_type;
 	bool micbias1 = false;
-	int cross_conn;
-	int try = 0;
 
 	pr_debug("%s: enter\n", __func__);
 	WCD_MBHC_RSC_ASSERT_LOCKED(mbhc);
@@ -1419,28 +1439,14 @@ static void wcd_mbhc_detect_plug_type(struct wcd_mbhc *mbhc)
 	else
 		wcd_enable_curr_micbias(mbhc, WCD_MBHC_EN_MB);
 
-	do {
-		cross_conn = wcd_check_cross_conn(mbhc);
-		try++;
-	} while (try < GND_MIC_SWAP_THRESHOLD);
-
-	if (cross_conn > 0) {
-		pr_debug("%s: cross con found, start polling\n",
-			 __func__);
-		plug_type = MBHC_PLUG_TYPE_GND_MIC_SWAP;
-		if (!mbhc->current_plug)
-			mbhc->current_plug = plug_type;
-		pr_debug("%s: Plug found, plug type is %d\n",
-			 __func__, plug_type);
-	}
-
 	/* Re-initialize button press completion object */
 	reinit_completion(&mbhc->btn_press_compl);
 	wcd_schedule_hs_detect_plug(mbhc, &mbhc->correct_plug_swch);
 	pr_debug("%s: leave\n", __func__);
 }
 
-static void wcd_mbhc_swch_irq_handler(struct wcd_mbhc *mbhc)
+static void wcd_mbhc_swch_irq_handler(struct wcd_mbhc *mbhc,
+				      bool use_headset_gpio)
 {
 	bool detection_type;
 	bool micbias1 = false;
@@ -1456,11 +1462,16 @@ static void wcd_mbhc_swch_irq_handler(struct wcd_mbhc *mbhc)
 	if (wcd_cancel_btn_work(mbhc))
 		pr_debug("%s: button press is canceled\n", __func__);
 
-	WCD_MBHC_REG_READ(WCD_MBHC_MECH_DETECTION_TYPE, detection_type);
+	if (use_headset_gpio) {
+		detection_type = !gpio_get_value_cansleep(mbhc->headset_gpio);
+	} else {
+		WCD_MBHC_REG_READ(WCD_MBHC_MECH_DETECTION_TYPE,
+				  detection_type);
 
-	/* Set the detection type appropriately */
-	WCD_MBHC_REG_UPDATE_BITS(WCD_MBHC_MECH_DETECTION_TYPE,
-				 !detection_type);
+		/* Set the detection type appropriately */
+		WCD_MBHC_REG_UPDATE_BITS(WCD_MBHC_MECH_DETECTION_TYPE,
+					 !detection_type);
+	}
 
 	pr_debug("%s: mbhc->current_plug: %d detection_type: %d\n", __func__,
 			mbhc->current_plug, detection_type);
@@ -1568,6 +1579,47 @@ static void wcd_mbhc_swch_irq_handler(struct wcd_mbhc *mbhc)
 	pr_debug("%s: leave\n", __func__);
 }
 
+static void wcd_mbhc_headset_gpio_work(struct work_struct *work)
+{
+	struct delayed_work *dwork = to_delayed_work(work);
+	struct wcd_mbhc *mbhc = container_of(dwork, struct wcd_mbhc,
+					     headset_gpio_dwork);
+	bool inserted, sample;
+	int i;
+
+	inserted = !gpio_get_value_cansleep(mbhc->headset_gpio);
+	for (i = 0; i < WCD_MBHC_GPIO_STABLE_READS; i++) {
+		usleep_range(WCD_MBHC_GPIO_SAMPLE_US,
+			     WCD_MBHC_GPIO_SAMPLE_US + 1000);
+		sample = !gpio_get_value_cansleep(mbhc->headset_gpio);
+		if (sample != inserted) {
+			mod_delayed_work(system_wq, &mbhc->headset_gpio_dwork,
+				msecs_to_jiffies(WCD_MBHC_GPIO_DEBOUNCE_MS));
+			return;
+		}
+	}
+
+	dev_info(mbhc->codec->dev, "headset GPIO reports %s\n",
+		 inserted ? "inserted" : "removed");
+	if (unlikely(!mbhc->mbhc_cb->lock_sleep(mbhc, true))) {
+		dev_warn(mbhc->codec->dev,
+			 "failed to hold suspend for headset GPIO event\n");
+		return;
+	}
+
+	wcd_mbhc_swch_irq_handler(mbhc, true);
+	mbhc->mbhc_cb->lock_sleep(mbhc, false);
+}
+
+static irqreturn_t wcd_mbhc_gpio_plug_detect_irq(int irq, void *data)
+{
+	struct wcd_mbhc *mbhc = data;
+
+	mod_delayed_work(system_wq, &mbhc->headset_gpio_dwork,
+		msecs_to_jiffies(WCD_MBHC_GPIO_DEBOUNCE_MS));
+	return IRQ_HANDLED;
+}
+
 static irqreturn_t wcd_mbhc_mech_plug_detect_irq(int irq, void *data)
 {
 	int r = IRQ_HANDLED;
@@ -1579,7 +1631,7 @@ static irqreturn_t wcd_mbhc_mech_plug_detect_irq(int irq, void *data)
 		r = IRQ_NONE;
 	} else {
 		/* Call handler */
-		wcd_mbhc_swch_irq_handler(mbhc);
+		wcd_mbhc_swch_irq_handler(mbhc, false);
 		mbhc->mbhc_cb->lock_sleep(mbhc, false);
 	}
 	pr_debug("%s: leave %d\n", __func__, r);
@@ -2087,6 +2139,23 @@ static int wcd_mbhc_initialise(struct wcd_mbhc *mbhc)
 
 	init_completion(&mbhc->btn_press_compl);
 
+	if (mbhc->headset_gpio_irq_requested &&
+	    !mbhc->headset_gpio_irq_enabled) {
+		enable_irq(mbhc->headset_gpio_irq);
+		mbhc->headset_gpio_irq_enabled = true;
+		ret = enable_irq_wake(mbhc->headset_gpio_irq);
+		if (!ret)
+			mbhc->headset_gpio_irq_wake_enabled = true;
+		else
+			dev_warn(codec->dev,
+				 "failed to enable headset IRQ wake: %d\n", ret);
+
+		if (!gpio_get_value_cansleep(mbhc->headset_gpio))
+			mod_delayed_work(system_wq, &mbhc->headset_gpio_dwork,
+				msecs_to_jiffies(WCD_MBHC_GPIO_DEBOUNCE_MS));
+		ret = 0;
+	}
+
 	WCD_MBHC_RSC_UNLOCK(mbhc);
 	pr_debug("%s: leave\n", __func__);
 	return ret;
@@ -2273,6 +2342,17 @@ void wcd_mbhc_stop(struct wcd_mbhc *mbhc)
 	}
 	mbhc->current_plug = MBHC_PLUG_TYPE_NONE;
 	mbhc->hph_status = 0;
+	if (mbhc->headset_gpio_irq_requested) {
+		cancel_delayed_work_sync(&mbhc->headset_gpio_dwork);
+		if (mbhc->headset_gpio_irq_wake_enabled) {
+			disable_irq_wake(mbhc->headset_gpio_irq);
+			mbhc->headset_gpio_irq_wake_enabled = false;
+		}
+		if (mbhc->headset_gpio_irq_enabled) {
+			disable_irq(mbhc->headset_gpio_irq);
+			mbhc->headset_gpio_irq_enabled = false;
+		}
+	}
 	if (mbhc->mbhc_cb && mbhc->mbhc_cb->irq_control) {
 		mbhc->mbhc_cb->irq_control(mbhc->codec,
 				mbhc->intr_ids->hph_left_ocp,
@@ -2309,6 +2389,8 @@ int wcd_mbhc_init(struct wcd_mbhc *mbhc, struct snd_soc_codec *codec,
 	struct snd_soc_card *card = codec->card;
 	const char *hph_switch = "qcom,msm-mbhc-hphl-swh";
 	const char *gnd_switch = "qcom,msm-mbhc-gnd-swh";
+	struct pinctrl *pinctrl;
+	struct pinctrl_state *headset_gpio_state;
 
 	pr_debug("%s: enter\n", __func__);
 
@@ -2341,6 +2423,11 @@ int wcd_mbhc_init(struct wcd_mbhc *mbhc, struct snd_soc_codec *codec,
 	mbhc->is_extn_cable = false;
 	mbhc->hph_type = WCD_MBHC_HPH_NONE;
 	mbhc->wcd_mbhc_regs = wcd_mbhc_regs;
+	mbhc->headset_gpio = -EINVAL;
+	mbhc->headset_gpio_irq = -EINVAL;
+	mbhc->headset_gpio_irq_requested = false;
+	mbhc->headset_gpio_irq_enabled = false;
+	mbhc->headset_gpio_irq_wake_enabled = false;
 
 	if (mbhc->intr_ids == NULL) {
 		pr_err("%s: Interrupt mapping not provided\n", __func__);
@@ -2393,6 +2480,8 @@ int wcd_mbhc_init(struct wcd_mbhc *mbhc, struct snd_soc_codec *codec,
 		INIT_DELAYED_WORK(&mbhc->mbhc_firmware_dwork,
 				  wcd_mbhc_fw_read);
 		INIT_DELAYED_WORK(&mbhc->mbhc_btn_dwork, wcd_btn_lpress_fn);
+		INIT_DELAYED_WORK(&mbhc->headset_gpio_dwork,
+				  wcd_mbhc_headset_gpio_work);
 	}
 	mutex_init(&mbhc->hphl_pa_lock);
 	mutex_init(&mbhc->hphr_pa_lock);
@@ -2412,13 +2501,61 @@ int wcd_mbhc_init(struct wcd_mbhc *mbhc, struct snd_soc_codec *codec,
 	init_waitqueue_head(&mbhc->wait_btn_press);
 	mutex_init(&mbhc->codec_resource_lock);
 
-	ret = mbhc->mbhc_cb->request_irq(codec, mbhc->intr_ids->mbhc_sw_intr,
-				  wcd_mbhc_mech_plug_detect_irq,
-				  "mbhc sw intr", mbhc);
-	if (ret) {
-		pr_err("%s: Failed to request irq %d, ret = %d\n", __func__,
-		       mbhc->intr_ids->mbhc_sw_intr, ret);
-		goto err_mbhc_sw_irq;
+	mbhc->headset_gpio = of_get_named_gpio(codec->dev->of_node,
+					       "qcom,headset-irq-gpio", 0);
+	if (gpio_is_valid(mbhc->headset_gpio)) {
+		pinctrl = devm_pinctrl_get(codec->dev);
+		if (!IS_ERR(pinctrl)) {
+			headset_gpio_state = pinctrl_lookup_state(pinctrl,
+							   "headset_gpio_irq");
+			if (!IS_ERR(headset_gpio_state)) {
+				ret = pinctrl_select_state(pinctrl,
+							 headset_gpio_state);
+				if (ret)
+					dev_warn(codec->dev,
+						 "failed to select headset pinctrl: %d\n",
+						 ret);
+			}
+		}
+
+		ret = gpio_request_one(mbhc->headset_gpio, GPIOF_IN,
+				       "headset-detect");
+		if (!ret) {
+			mbhc->headset_gpio_irq = gpio_to_irq(mbhc->headset_gpio);
+			if (mbhc->headset_gpio_irq >= 0)
+				ret = request_threaded_irq(mbhc->headset_gpio_irq,
+					NULL, wcd_mbhc_gpio_plug_detect_irq,
+					IRQF_TRIGGER_RISING | IRQF_TRIGGER_FALLING |
+					IRQF_ONESHOT, "headset detect", mbhc);
+			else
+				ret = mbhc->headset_gpio_irq;
+			if (!ret) {
+				disable_irq(mbhc->headset_gpio_irq);
+				mbhc->headset_gpio_irq_requested = true;
+				dev_info(codec->dev,
+					 "using active-low headset GPIO %d, IRQ %d\n",
+					 mbhc->headset_gpio,
+					 mbhc->headset_gpio_irq);
+			} else {
+				gpio_free(mbhc->headset_gpio);
+			}
+		}
+		if (ret)
+			dev_warn(codec->dev,
+				 "headset GPIO setup failed (%d), using codec IRQ\n",
+				 ret);
+	}
+
+	if (!mbhc->headset_gpio_irq_requested) {
+		ret = mbhc->mbhc_cb->request_irq(codec,
+					  mbhc->intr_ids->mbhc_sw_intr,
+					  wcd_mbhc_mech_plug_detect_irq,
+					  "mbhc sw intr", mbhc);
+		if (ret) {
+			pr_err("%s: Failed to request irq %d, ret = %d\n",
+			       __func__, mbhc->intr_ids->mbhc_sw_intr, ret);
+			goto err_mbhc_sw_irq;
+		}
 	}
 
 	ret = mbhc->mbhc_cb->request_irq(codec,
@@ -2502,7 +2639,14 @@ err_btn_release_irq:
 	mbhc->mbhc_cb->free_irq(codec, mbhc->intr_ids->mbhc_btn_press_intr,
 				mbhc);
 err_btn_press_irq:
-	mbhc->mbhc_cb->free_irq(codec, mbhc->intr_ids->mbhc_sw_intr, mbhc);
+	if (mbhc->headset_gpio_irq_requested) {
+		free_irq(mbhc->headset_gpio_irq, mbhc);
+		gpio_free(mbhc->headset_gpio);
+		mbhc->headset_gpio_irq_requested = false;
+	} else {
+		mbhc->mbhc_cb->free_irq(codec, mbhc->intr_ids->mbhc_sw_intr,
+					 mbhc);
+	}
 err_mbhc_sw_irq:
 	if (mbhc->mbhc_cb->register_notifier)
 		mbhc->mbhc_cb->register_notifier(codec, &mbhc->nblock, false);
@@ -2517,7 +2661,19 @@ void wcd_mbhc_deinit(struct wcd_mbhc *mbhc)
 {
 	struct snd_soc_codec *codec = mbhc->codec;
 
-	mbhc->mbhc_cb->free_irq(codec, mbhc->intr_ids->mbhc_sw_intr, mbhc);
+	if (mbhc->headset_gpio_irq_requested) {
+		cancel_delayed_work_sync(&mbhc->headset_gpio_dwork);
+		if (mbhc->headset_gpio_irq_wake_enabled)
+			disable_irq_wake(mbhc->headset_gpio_irq);
+		free_irq(mbhc->headset_gpio_irq, mbhc);
+		gpio_free(mbhc->headset_gpio);
+		mbhc->headset_gpio_irq_requested = false;
+		mbhc->headset_gpio_irq_enabled = false;
+		mbhc->headset_gpio_irq_wake_enabled = false;
+	} else {
+		mbhc->mbhc_cb->free_irq(codec, mbhc->intr_ids->mbhc_sw_intr,
+					 mbhc);
+	}
 	mbhc->mbhc_cb->free_irq(codec, mbhc->intr_ids->mbhc_btn_press_intr,
 				mbhc);
 	mbhc->mbhc_cb->free_irq(codec, mbhc->intr_ids->mbhc_btn_release_intr,
