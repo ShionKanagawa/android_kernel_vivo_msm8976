@@ -83,4 +83,10 @@ config SND_SOC_VIVO_PD1619_HIFI_SWITCH
 	  Select the normal Cajon codec path at boot using the analog switch
 	  GPIO described by the stock PD1619 device tree.
 
+config SND_SOC_VIVO_PD1619_ES9018
+	bool "Vivo PD1619 ESS ES9018 Hi-Fi DAC"
+	depends on SND_SOC_VIVO_PD1619_HIFI_SWITCH && I2C && REGULATOR
+	help
+	  Enable the external ESS ES9018 headphone DAC fitted to PD1619.
+
 endif	# SND_SOC

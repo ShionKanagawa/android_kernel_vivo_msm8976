@@ -33,6 +33,15 @@
 #include "wcd-mbhc-v2.h"
 #include "wcdcal-hwdep.h"
 
+#ifdef CONFIG_SND_SOC_VIVO_PD1619_HIFI_SWITCH
+extern bool pd1619_hifi_should_suppress_mbhc(void);
+#else
+static inline bool pd1619_hifi_should_suppress_mbhc(void)
+{
+	return false;
+}
+#endif
+
 #define WCD_MBHC_JACK_MASK (SND_JACK_HEADSET | SND_JACK_OC_HPHL | \
 			   SND_JACK_OC_HPHR | SND_JACK_LINEOUT | \
 			   SND_JACK_MECHANICAL | SND_JACK_MICROPHONE2 | \
@@ -1771,6 +1780,15 @@ static irqreturn_t wcd_mbhc_hs_rem_irq(int irq, void *data)
 	pr_debug("%s: enter\n", __func__);
 
 	WCD_MBHC_RSC_LOCK(mbhc);
+
+	/* The PD1619 analog path switch disturbs the PMIC comparator. */
+	if (pd1619_hifi_should_suppress_mbhc() &&
+	    mbhc->headset_gpio_irq_requested &&
+	    !gpio_get_value_cansleep(mbhc->headset_gpio)) {
+		dev_dbg(mbhc->codec->dev,
+			"ignore electrical removal during Hi-Fi path transition\n");
+		goto exit;
+	}
 
 	timeout = jiffies +
 		  msecs_to_jiffies(WCD_FAKE_REMOVAL_MIN_PERIOD_MS);

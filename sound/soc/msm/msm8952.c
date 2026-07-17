@@ -1794,6 +1794,31 @@ static struct snd_soc_ops msm8952_quin_mi2s_be_ops = {
 	.shutdown = msm_quin_mi2s_snd_shutdown,
 };
 
+static int msm8952_pd1619_quin_set_rx_clock(unsigned int format)
+{
+	const int port_id = AFE_PORT_ID_QUINARY_MI2S_RX;
+	u32 frequency;
+
+	if (format == SNDRV_PCM_FORMAT_S24_LE ||
+	    format == SNDRV_PCM_FORMAT_S24_3LE)
+		frequency = Q6AFE_LPASS_IBIT_CLK_3_P072_MHZ;
+	else
+		frequency = Q6AFE_LPASS_IBIT_CLK_1_P536_MHZ;
+
+	switch (q6core_get_avs_version()) {
+	case Q6_SUBSYS_AVS2_6:
+		mi2s_rx_clk_v1.clk_val1 = frequency;
+		return afe_set_lpass_clock(port_id, &mi2s_rx_clk_v1);
+	case Q6_SUBSYS_AVS2_7:
+		mi2s_rx_clk.enable = 1;
+		mi2s_rx_clk.clk_id = msm8952_get_clk_id(port_id);
+		mi2s_rx_clk.clk_freq_in_hz = frequency;
+		return afe_set_lpass_clock_v2(port_id, &mi2s_rx_clk);
+	default:
+		return -EINVAL;
+	}
+}
+
 /* Q6 owns the QUIN clock; the machine driver only exposes its pins. */
 static int msm8952_pd1619_quin_startup(struct snd_pcm_substream *substream)
 {
@@ -1819,6 +1844,14 @@ static void msm8952_pd1619_quin_shutdown(
 {
 	int ret;
 
+	if (substream->stream == SNDRV_PCM_STREAM_PLAYBACK) {
+		ret = msm8952_pd1619_quin_set_rx_clock(
+				SNDRV_PCM_FORMAT_S16_LE);
+		if (ret < 0)
+			pr_err("%s: failed to restore QUIN RX clock: %d\n",
+				__func__, ret);
+	}
+
 	ret = msm_gpioset_suspend(CLIENT_WCD_INT, "quin_i2s");
 	if (ret < 0)
 		pr_err("%s: failed to suspend quin_i2s gpios: %d\n",
@@ -1835,6 +1868,13 @@ static int msm8952_pd1619_quin_hw_params(
 	ret = msm_mi2s_snd_hw_params(substream, params);
 	if (ret < 0)
 		return ret;
+
+	if (substream->stream == SNDRV_PCM_STREAM_PLAYBACK) {
+		ret = msm8952_pd1619_quin_set_rx_clock(
+				params_format(params));
+		if (ret < 0)
+			return ret;
+	}
 
 	ret = snd_soc_dai_set_fmt(rtd->codec_dai,
 			SND_SOC_DAIFMT_CBS_CFS);
@@ -2774,6 +2814,32 @@ struct msm8952_dynamic_dai_link {
 };
 
 static const struct msm8952_dynamic_dai_link pd1619_dynamic_dai_links[] = {
+	{
+		.id = "qcom,mi2s-quin-hifi-rx",
+		.dai_link = {
+			.name = "VIVO_HiFi_Playback",
+			.stream_name = "HiFi Playback",
+			.cpu_dai_name = "vivo-snd-soc-dummy-dai-rx",
+			.codec_name = "vivo-codec",
+			.codec_dai_name = "VIVO-HiFi",
+			.no_pcm = 1,
+			.ignore_suspend = 1,
+			.ignore_pmdown_time = 1,
+		},
+	},
+	{
+		.id = "qcom,mi2s-quin-hifi-tx",
+		.dai_link = {
+			.name = "VIVO_HiFi_Capture",
+			.stream_name = "HiFi Capture",
+			.cpu_dai_name = "vivo-snd-soc-dummy-dai-tx",
+			.codec_name = "vivo-codec",
+			.codec_dai_name = "VIVO-HiFi",
+			.no_pcm = 1,
+			.ignore_suspend = 1,
+			.ignore_pmdown_time = 1,
+		},
+	},
 	{
 		.id = "qcom,mi2s-quin-spkl-rx",
 		.dai_link = {
