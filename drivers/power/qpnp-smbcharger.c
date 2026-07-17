@@ -40,6 +40,14 @@
 #include <linux/ktime.h>
 #include "pmic-voter.h"
 
+static bool external_direct_charging;
+
+void qpnp_smbcharger_set_external_charging(bool active)
+{
+	ACCESS_ONCE(external_direct_charging) = active;
+}
+EXPORT_SYMBOL_GPL(qpnp_smbcharger_set_external_charging);
+
 /* Mask/Bit helpers */
 #define _SMB_MASK(BITS, POS) \
 	((unsigned char)(((1 << (BITS)) - 1) << (POS)))
@@ -868,6 +876,8 @@ static int get_prop_batt_status(struct smbchg_chip *chip)
 			  chip->hvdcp_3_det_ignore_uv;
 	if (!charger_present)
 		return POWER_SUPPLY_STATUS_DISCHARGING;
+	if (ACCESS_ONCE(external_direct_charging))
+		return POWER_SUPPLY_STATUS_CHARGING;
 
 	rc = smbchg_read(chip, &reg, chip->chgr_base + RT_STS, 1);
 	if (rc < 0) {
