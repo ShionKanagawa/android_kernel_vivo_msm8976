@@ -1,11 +1,15 @@
 /*
  * Vivo X9 Plus (PD1619)
  *
- * This initial source is a lossless representation of the PD1619 tree from
- * the stock DTB bundle. Board components can be split into focused includes
- * after this baseline has been verified on hardware.
+ * Reconstructed from the hardware-verified PD1619 stock device tree.
  */
 
 /dts-v1/;
 
 #include "pd1619.dtsi"
+
+/ {
+	model = "Qualcomm Technologies, Inc. MSM8976v1.1 MTP PD1619";
+	compatible = "qcom,msm8976-mtp", "qcom,msm8976", "qcom,mtp";
+	qcom,board-id = <8 4>;
+};

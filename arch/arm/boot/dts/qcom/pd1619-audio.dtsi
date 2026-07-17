@@ -1,0 +1,154 @@
+/* Reconstructed from the hardware-verified PD1619 stock DTB. */
+
+&{/soc/audio_ext_clk} {
+	/delete-property/ compatible;
+};
+
+&{/soc} {
+	hifi_3v3@0 {
+		compatible = "regulator-fixed";
+		regulator-name = "hifi_3v3";
+		regulator-min-microvolt = <0x325aa0>;
+		regulator-max-microvolt = <0x325aa0>;
+		gpio = <&{/soc/pinctrl@1000000/gp/msm_gpio} 0x3e 0x0>;
+		startup-delay-us = <0x3e8>;
+		enable-active-high;
+	};
+};
+
+&{/soc} {
+	i2c@78b5000 {
+		status = "ok";
+		compatible = "qcom,i2c-msm-v2";
+		#address-cells = <0x1>;
+		#size-cells = <0x0>;
+		reg-names = "qup_phys_addr";
+		reg = <0x78b5000 0x1000>;
+		interrupt-names = "qup_irq";
+		interrupts = <0x0 0x5f 0x0>;
+		qcom,clk-freq-out = <0x61a80>;
+		qcom,clk-freq-in = <0x124f800>;
+		clock-names = "iface_clk", "core_clk";
+		clocks = <&{/soc/qcom,gcc@1800000} 0x8caa5b4f &{/soc/qcom,gcc@1800000} 0xc303fae9>;
+		pinctrl-names = "i2c_active", "i2c_sleep";
+		pinctrl-0 = <&{/soc/pinctrl@1000000/pmx_i2c_1/i2c_1_active}>;
+		pinctrl-1 = <&{/soc/pinctrl@1000000/pmx_i2c_1/i2c_1_sleep}>;
+		qcom,noise-rjct-scl = <0x0>;
+		qcom,noise-rjct-sda = <0x0>;
+		qcom,master-id = <0x56>;
+		dmas = <&{/soc/qcom,sps-dma@7884000} 0x4 0x40 0x20000020 0x20 &{/soc/qcom,sps-dma@7884000} 0x5 0x20 0x20000020 0x20>;
+		dma-names = "tx", "rx";
+		dac@48 {
+			compatible = "ess,es9018-2m";
+			reg = <0x48>;
+			vivo,hifi-1v8-supply = <&{/soc/qcom,rpm-smd/rpm-regulator-ldoa5/regulator-l5}>;
+			vivo,hifi-3v3-supply = <&{/soc/hifi_3v3@0}>;
+			ext-dac-rst-gpio = <&{/soc/pinctrl@1000000/gp/msm_gpio} 0x44 0x0>;
+			i2s-master;
+			vivo,param-num = <0x4 0x4>;
+			vivo,params = <0x16 0x27 0x40 0x7f 0x16 0x40 0x5f 0x7f 0x5 0x2 0x1 0x0 0x0 0x0 0x1 0x0>;
+		};
+		tfa98xx@36 {
+			compatible = "nxp,tfa98xx";
+			reg = <0x36>;
+			vivo,tfa98xx-1v8-supply = <&{/soc/qcom,rpm-smd/rpm-regulator-ldoa5/regulator-l5}>;
+			vivo,tfa98xx-suffix = "left";
+			vivo,tfa98xx-config = "tfa98xx_PD1619.cnt";
+			vivo,tfa98xx-impedance-min = <0xaa0>;
+			vivo,tfa98xx-impedance-max = <0xe60>;
+			vivo,tfa98xx-frequency-min = <0x12c>;
+			vivo,tfa98xx-frequency-max = <0x258>;
+			vivo,tfa98xx-Qt-min = <0x5a>;
+			vivo,tfa98xx-ear-gpio = <&{/soc/pinctrl@1000000/gp/msm_gpio} 0x40 0x0>;
+			qcom,tfa98xx-rst-gpio = <&{/soc/pinctrl@1000000/gp/msm_gpio} 0x64 0x0>;
+		};
+		tfa98xx@34 {
+			compatible = "nxp,tfa98xx";
+			reg = <0x34>;
+			vivo,tfa98xx-1v8-supply = <&{/soc/qcom,rpm-smd/rpm-regulator-ldoa5/regulator-l5}>;
+			vivo,tfa98xx-suffix = "right";
+			vivo,tfa98xx-config = "tfa98xx_PD1619.cnt";
+			vivo,tfa98xx-impedance-min = <0x244>;
+			vivo,tfa98xx-impedance-max = <0x398>;
+			vivo,tfa98xx-frequency-min = <0x2bc>;
+			vivo,tfa98xx-frequency-max = <0x44c>;
+			vivo,tfa98xx-Qt-min = <0x87>;
+			qcom,tfa98xx-rst-gpio = <&{/soc/pinctrl@1000000/gp/msm_gpio} 0x87 0x0>;
+		};
+	};
+};
+
+&{/soc/qcom,msm-dai-mi2s/qcom,msm-dai-q6-mi2s-quat} {
+	qcom,msm-mi2s-rx-lines = <0x2>;
+	qcom,msm-mi2s-tx-lines = <0x1>;
+};
+
+&{/soc/qcom,msm-dai-mi2s/qcom,msm-dai-q6-mi2s-sec} {
+	qcom,msm-mi2s-rx-lines = <0x2>;
+	qcom,msm-mi2s-tx-lines = <0x1>;
+};
+
+&{/soc/qcom,spmi@200f000/qcom,pm8950@1/8952_wcd_codec@f000} {
+	pinctrl-0 = <&{/soc/pinctrl@1000000/headset_irq/headset_gpio_irq_default}>;
+	pinctrl-names = "headset_gpio_irq";
+	qcom,cdc-micbias-cfilt-mv = <0x2191c0>;
+	qcom,headset-irq-gpio = <&{/soc/pinctrl@1000000/gp/msm_gpio} 0x23 0x0>;
+	status = "ok";
+};
+
+&{/soc} {
+	ext_codec: sound {
+		compatible = "qcom,msm8952-audio-codec";
+		qcom,model = "msm8952-cdp-snd-card";
+		reg = <0xc051000 0x4 0xc051004 0x4 0xc055000 0x4 0xc052000 0x4 0xc056000 0x4 0xc054008 0x4>;
+		reg-names = "csr_gp_io_mux_mic_ctl", "csr_gp_io_mux_spkr_ctl", "csr_gp_io_lpaif_pri_pcm_pri_mode_muxsel", "csr_gp_io_mux_quin_ctl", "csr_lpaif_qui_pcm_sec_mode_muxsel", "csr_gp_io_mux_quin_ext_clk_ctl";
+		qcom,msm-ext-pa = "primary";
+		qcom,msm-mclk-freq = <0x927c00>;
+		qcom,msm-gpios = "pri_i2s", "quin_i2s";
+		qcom,pinctrl-names = "all_off", "pri_i2s_act", "quin_i2s_act", "pri_i2s_quin_i2s_act";
+		pinctrl-names = "all_off", "pri_i2s_act", "quin_i2s_act", "pri_i2s_quin_i2s_act";
+		pinctrl-0 = <&{/soc/pinctrl@1000000/cdc-pdm-lines/pdm_lines_off} &{/soc/pinctrl@1000000/cdc-pdm-2-lines/pdm_lines_2_off} &{/soc/pinctrl@1000000/pri-tlmm-lines/pri_tlmm_lines_sus}>;
+		pinctrl-1 = <&{/soc/pinctrl@1000000/cdc-pdm-lines/pdm_lines_on} &{/soc/pinctrl@1000000/cdc-pdm-2-lines/pdm_lines_2_on} &{/soc/pinctrl@1000000/pri-tlmm-lines/pri_tlmm_lines_sus}>;
+		pinctrl-2 = <&{/soc/pinctrl@1000000/cdc-pdm-lines/pdm_lines_off} &{/soc/pinctrl@1000000/cdc-pdm-2-lines/pdm_lines_2_off} &{/soc/pinctrl@1000000/pri-tlmm-lines/pri_tlmm_lines_act}>;
+		pinctrl-3 = <&{/soc/pinctrl@1000000/cdc-pdm-lines/pdm_lines_on} &{/soc/pinctrl@1000000/cdc-pdm-2-lines/pdm_lines_2_on} &{/soc/pinctrl@1000000/pri-tlmm-lines/pri_tlmm_lines_act}>;
+		asoc-platform = <&{/soc/qcom,msm-pcm} &{/soc/qcom,msm-pcm-low-latency} &{/soc/qcom,msm-ultra-low-latency} &{/soc/qcom,msm-voip-dsp} &{/soc/qcom,msm-pcm-voice} &{/soc/qcom,msm-pcm-loopback} &{/soc/qcom,msm-compress-dsp} &{/soc/qcom,msm-pcm-hostless} &{/soc/qcom,msm-pcm-afe} &{/soc/qcom,msm-lsm-client} &{/soc/qcom,msm-pcm-routing} &{/soc/qcom,msm-pcm-lpa} &{/soc/qcom,msm-voice-svc}>;
+		asoc-platform-names = "msm-pcm-dsp.0", "msm-pcm-dsp.1", "msm-pcm-dsp.2", "msm-voip-dsp", "msm-pcm-voice", "msm-pcm-loopback", "msm-compress-dsp", "msm-pcm-hostless", "msm-pcm-afe", "msm-lsm-client", "msm-pcm-routing", "msm-pcm-lpa", "msm-voice-svc";
+		asoc-cpu = <&{/soc/qcom,msm-pri-auxpcm} &{/soc/qcom,msm-dai-q6-hdmi} &{/soc/qcom,msm-dai-mi2s/qcom,msm-dai-q6-mi2s-prim} &{/soc/qcom,msm-dai-mi2s/qcom,msm-dai-q6-mi2s-sec} &{/soc/qcom,msm-dai-mi2s/qcom,msm-dai-q6-mi2s-tert} &{/soc/qcom,msm-dai-mi2s/qcom,msm-dai-q6-mi2s-quat} &{/soc/qcom,msm-dai-mi2s/qcom,msm-dai-q6-mi2s-quin} &{/soc/qcom,msm-dai-mi2s/qcom,msm-dai-q6-mi2s-senary} &sb_0_rx &sb_0_tx &sb_1_rx &sb_1_tx &sb_3_rx &sb_3_tx &sb_4_rx &sb_4_tx &bt_sco_rx &bt_sco_tx &int_fm_rx &int_fm_tx &afe_pcm_rx &afe_pcm_tx &afe_proxy_rx &afe_proxy_tx &incall_record_rx &incall_record_tx &incall_music_rx &incall_music_2_rx>;
+		asoc-cpu-names = "msm-dai-q6-auxpcm.1", "msm-dai-q6-hdmi.8", "msm-dai-q6-mi2s.0", "msm-dai-q6-mi2s.1", "msm-dai-q6-mi2s.2", "msm-dai-q6-mi2s.3", "msm-dai-q6-mi2s.5", "msm-dai-q6-mi2s.6", "msm-dai-q6-dev.16384", "msm-dai-q6-dev.16385", "msm-dai-q6-dev.16386", "msm-dai-q6-dev.16387", "msm-dai-q6-dev.16390", "msm-dai-q6-dev.16391", "msm-dai-q6-dev.16392", "msm-dai-q6-dev.16393", "msm-dai-q6-dev.12288", "msm-dai-q6-dev.12289", "msm-dai-q6-dev.12292", "msm-dai-q6-dev.12293", "msm-dai-q6-dev.224", "msm-dai-q6-dev.225", "msm-dai-q6-dev.241", "msm-dai-q6-dev.240", "msm-dai-q6-dev.32771", "msm-dai-q6-dev.32772", "msm-dai-q6-dev.32773", "msm-dai-q6-dev.32770";
+		asoc-codec = <&{/soc/qcom,msm-stub-codec} &{/soc/qcom,spmi@200f000/qcom,pm8950@1/8952_wcd_codec@f000}>;
+		asoc-codec-names = "msm-stub-codec.1", "cajon_codec";
+		qcom,msm-dynamic-dai-links = "qcom,mi2s-quin-hifi-rx", "qcom,mi2s-quin-hifi-tx", "qcom,mi2s-quin-spkl-rx", "qcom,mi2s-quin-spkr-rx";
+		qcom,msm-mbhc-hphl-swh = <0x1>;
+		qcom,msm-mbhc-gnd-swh = <0x0>;
+		qcom,cdc-us-euro-gpios = <&{/soc/pinctrl@1000000/gp/msm_gpio} 0x8e 0x0>;
+		qcom,msm-hs-micbias-type = "external";
+		qcom,msm-micbias1-ext-cap;
+		qcom,msm-micbias2-ext-cap;
+		qcom,audio-routing = "RX_BIAS", "MCLK", "SPK_RX_BIAS", "MCLK", "INT_LDO_H", "MCLK", "MIC BIAS External", "Handset Mic", "MIC BIAS External", "Secondary Mic", "MIC BIAS External2", "Headset Mic", "AMIC2", "MIC BIAS External2", "AMIC1", "MIC BIAS External", "AMIC3", "MIC BIAS External";
+		vivo,builtin-mic-num = <0x1>;
+		vivo,hifi-support;
+		vivo,spa-driver-type = <0x1>;
+		vivo,spa-num = <0x2>;
+		vivo,spa-manufacturer = <0x0>;
+		vivo,fm-support;
+		vivo,fm-hostless-pcm-spk = <0x24>;
+		vivo,fm-hostless-pcm-hp = <0x24>;
+		vivo,mbhc-imped-adjust-ref = <0x7>;
+		vivo,hp-gain-imped-ref = <0x26>;
+		vivo,mbhc-btn-defs = <0x70 0xe0 0x1c0 0x1cc 0x1cc 0x70 0xe0 0x1c0 0x1cc 0x1cc>;
+	};
+};
+
+&{/soc} {
+	/delete-node/ sound-9335;
+};
+
+&{/soc} {
+	vivo-hifi-codec {
+		compatible = "vivo,hifi-codec-pd1619";
+		vivo,model = "PD1619";
+		vivo,hifi-3v3-supply = <&{/soc/hifi_3v3@0}>;
+		vivo,hifi-switch-sel-gpio = <&{/soc/pinctrl@1000000/gp/msm_gpio} 0x45 0x0>;
+		vivo,hifi-45M-clk-gpio = <&{/soc/pinctrl@1000000/gp/msm_gpio} 0x11 0x0>;
+	};
+};

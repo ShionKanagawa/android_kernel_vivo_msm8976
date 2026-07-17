@@ -1,0 +1,305 @@
+/* Reconstructed from the hardware-verified PD1619 stock DTB. */
+
+&{/aliases} {
+	i2c1 = "/soc/i2c@78b5000";
+	spi3 = "/soc/spi@0x78B7000";
+	spi7 = "/soc/spi@0x7AF7000";
+};
+
+&{/soc/i2c@7af6000} {
+	qcom,fs-clk-div = <0x6a>;
+	qcom,high-time-clk-div = <0x50>;
+};
+
+&{/soc/i2c@7af8000} {
+	pinctrl-2 = <&{/soc/pinctrl@1000000/pmx_i2c_gpio_8/i2c_gpio_8}>;
+	pinctrl-names = "i2c_active", "i2c_sleep", "i2c_gpio";
+	qcom,fs-clk-div = <0x5a>;
+	qcom,high-time-clk-div = <0x60>;
+	qcom,noise-rjct-scl = <0x3>;
+	qcom,noise-rjct-sda = <0x3>;
+	vivo,clk-gpio = <&{/soc/pinctrl@1000000/gp/msm_gpio} 0x13 0x0>;
+	vivo,data-gpio = <&{/soc/pinctrl@1000000/gp/msm_gpio} 0x12 0x0>;
+};
+
+&{/soc/qcom,bcl/qcom,ibat-monitor} {
+	qcom,soc-low-threshold = <0x4>;
+};
+
+&{/soc/qcom,memshare/qcom,client_3} {
+	qcom,peripheral-size = <0x500000>;
+};
+
+&{/soc/qcom,mpm@601d0} {
+	qcom,gic-map = <0x2 0xd8 0x31 0xac 0x3a 0xa6 0x35 0x68 0x3e 0xde 0xff 0x12 0xff 0x13 0xff 0x14 0xff 0x17 0xff 0x23 0xff 0x27 0xff 0x28 0xff 0x2f 0xff 0x33 0xff 0x36 0xff 0x38 0xff 0x39 0xff 0x3a 0xff 0x3b 0xff 0x3c 0xff 0x3d 0xff 0x41 0xff 0x49 0xff 0x4a 0xff 0x4b 0xff 0x4c 0xff 0x4e 0xff 0x4f 0xff 0x55 0xff 0x56 0xff 0x5a 0xff 0x5c 0xff 0x5d 0xff 0x61 0xff 0x66 0xff 0x6c 0xff 0x6d 0xff 0x70 0xff 0x72 0xff 0x7e 0xff 0x80 0xff 0x81 0xff 0x82 0xff 0x83 0xff 0x85 0xff 0x86 0xff 0x89 0xff 0x8a 0xff 0x8c 0xff 0x8d 0xff 0x8e 0xff 0x8f 0xff 0x90 0xff 0x91 0xff 0x92 0xff 0x93 0xff 0x94 0xff 0x95 0xff 0x96 0xff 0x97 0xff 0x98 0xff 0x99 0xff 0x9b 0xff 0x9d 0xff 0xa7 0xff 0xaa 0xff 0xad 0xff 0xae 0xff 0xaf 0xff 0xb0 0xff 0xb1 0xff 0xb2 0xff 0xb3 0xff 0xb5 0xff 0xbc 0xff 0xbd 0xff 0xbe 0xff 0xbf 0xff 0xc0 0xff 0xc1 0xff 0xc2 0xff 0xc3 0xff 0xc4 0xff 0xc5 0xff 0xc6 0xff 0xc8 0xff 0xc9 0xff 0xca 0xff 0xcb 0xff 0xcc 0xff 0xcd 0xff 0xce 0xff 0xcf 0xff 0xd4 0xff 0xd7 0xff 0xe0 0xff 0xef 0xff 0xf0 0xff 0xfd 0xff 0x104 0xff 0x106 0xff 0x10d 0xff 0x10e 0xff 0x10f 0xff 0x110 0xff 0x111 0xff 0x112 0xff 0x113 0xff 0x114 0xff 0x115 0xff 0x11e 0xff 0x11f 0xff 0x128 0xff 0x131 0xff 0x132 0xff 0x133 0xff 0x134 0xff 0x141 0xff 0x142 0xff 0x143 0xff 0x145 0xff 0x14c>;
+};
+
+&{/soc/qcom,rpm-smd/rpm-regulator-ldoa17/regulator-l17} {
+	qcom,init-voltage = <0x2ab980>;
+	regulator-min-microvolt = <0x2ab980>;
+};
+
+&{/soc/qcom,rpm-smd/rpm-regulator-ldoa22/regulator-l22} {
+	qcom,init-voltage = <0x1b7740>;
+	regulator-max-microvolt = <0x325aa0>;
+	regulator-min-microvolt = <0x1b7740>;
+};
+
+&{/soc/qcom,rpm-smd/rpm-regulator-ldoa23/regulator-l23} {
+	qcom,init-voltage = <0x1312d0>;
+	regulator-max-microvolt = <0x1312d0>;
+	regulator-min-microvolt = <0x100590>;
+};
+
+&{/soc/qcom,rpm-smd/rpm-regulator-ldoa3/regulator-l3} {
+	qcom,init-voltage = <0x118c30>;
+	regulator-max-microvolt = <0x1312d0>;
+};
+
+&{/soc/qcom,rpm-smd/rpm-regulator-smpa3/regulator-s3} {
+	regulator-max-microvolt = <0x15aae0>;
+};
+
+&{/soc/qcom,spmi@200f000/qcom,pm8950@0/gpios/gpio@c000} {
+	status = "disabled";
+};
+
+&{/soc/qcom,spmi@200f000/qcom,pm8950@0/gpios/gpio@c400} {
+	status = "disabled";
+};
+
+&{/soc/qcom,spmi@200f000/qcom,pm8950@0/gpios/gpio@c600} {
+	status = "disabled";
+};
+
+&{/soc/qcom,spmi@200f000/qcom,pm8950@0/mpps/mpp@a100} {
+	qcom,invert = <0x0>;
+	status = "ok";
+};
+
+&{/soc/qcom,spmi@200f000/qcom,pm8950@1/8952_wcd_codec@f100} {
+	status = "ok";
+};
+
+&{/soc/qcom,spmi@200f000/qcom,pmi8950@2/bcl@4200} {
+	qcom,bcl-fg-handle = <&{/soc/qcom,spmi@200f000/qcom,pmi8950@2/qcom,fg}>;
+};
+
+&{/soc/qcom,spmi@200f000/qcom,pmi8950@2/mpps/mpp@a000} {
+	qcom,ain-route = <0x0>;
+	qcom,invert = <0x0>;
+	qcom,master-en = <0x1>;
+	qcom,mode = <0x4>;
+	qcom,output-type = <0x0>;
+	qcom,src-sel = <0x0>;
+	status = "ok";
+};
+
+&{/soc/qcom,spmi@200f000/qcom,pmi8950@2/qcom,fg} {
+	qcom,battery-data = <&{/qcom,battery-data}>;
+	qcom,capacity-learning-feedback;
+	qcom,disable-bms;
+	qcom,esr-pulse-tuning-en;
+	qcom,fg-cc-cv-threshold-mv = <0x1112>;
+	qcom,fg-chg-iterm-ma = <0x96>;
+	qcom,fg-cutoff-voltage-mv = <0xd48>;
+	qcom,fg-iterm-ma = <0x9b>;
+	qcom,hold-soc-while-full;
+	qcom,resume-soc = <0x63>;
+	qcom,resume-soc-raw = <0xfe>;
+	qcom,thermal-coefficients = [da 86 f0 50 08 3c];
+	qcom,vbat-estimate-diff-mv = <0xc8>;
+	vivo,enable_fake_soc_display;
+};
+
+&{/soc/qcom,spmi@200f000/qcom,pmi8950@3/qcom,haptic@c000} {
+	qcom,actuator-type = "lra";
+	qcom,correct-lra-drive-freq;
+	qcom,lra-auto-res-mode = "qwd";
+	qcom,lra-high-z = "opt1";
+	qcom,lra-res-cal-period = <0x4>;
+	qcom,misc-trim-error-rc19p2-clk-reg-present;
+	qcom,vmax-mv = <0xa28>;
+	status = "disabled";
+	vcc_pon-supply = <&{/soc/qcom,spmi@200f000/qcom,pmi8950@2/qcom,power-on@800/qcom,pon_perph_reg}>;
+};
+
+&{/soc/qcom,spmi@200f000/qcom,pmi8950@3/qcom,leds@d300/qcom,flash_0} {
+	qcom,current = <0x384>;
+};
+
+&{/soc/qcom,spmi@200f000/qcom,pmi8950@3/qcom,leds@d300/qcom,flash_1} {
+	qcom,current = <0x3e>;
+};
+
+&{/soc/qcom,spmi@200f000/qcom,pmi8950@3/qcom,leds@d300/qcom,torch_0} {
+	qcom,current = <0x4b>;
+};
+
+&{/soc/qcom,spmi@200f000/qcom,pmi8950@3/qcom,leds@d300/qcom,torch_1} {
+	qcom,current = <0x3e>;
+};
+
+&{/soc/qcom,spmi@200f000/qcom,pmi8950@3/qcom,leds@d800} {
+	qcom,fs-curr-ua = <0x4e20>;
+};
+
+&{/soc/qcom,spmi@200f000/qcom,pmi8950@3/qpnp-labibb-regulator} {
+	qpnp,qpnp-labibb-mode = "lcd";
+	status = "ok";
+};
+
+&{/soc/qcom,spmi@200f000/qcom,pmi8950@3/qpnp-labibb-regulator/qcom,ibb@dc00} {
+	qcom,qpnp-ibb-discharge-resistor = <0x20>;
+};
+
+&{/soc/qcom,wdt@b017000} {
+	qcom,bark-time = <0x4e20>;
+	qcom,pet-time = <0x3a98>;
+};
+
+&{/soc} {
+	qcom_seecom: qseecom@84700000 {
+		compatible = "qcom,qseecom";
+		reg = <0x84700000 0x1c00000>;
+		reg-names = "secapp-region";
+		qcom,hlos-num-ce-hw-instances = <0x1>;
+		qcom,hlos-ce-hw-instance = <0x0>;
+		qcom,qsee-ce-hw-instance = <0x0>;
+		qcom,msm-bus,name = "qseecom-noc";
+		qcom,disk-encrypt-pipe-pair = <0x2>;
+		qcom,support-fde;
+		qcom,appsbl-qseecom-support;
+		qcom,msm-bus,num-cases = <0x4>;
+		qcom,msm-bus,num-paths = <0x1>;
+		qcom,support-bus-scaling;
+		qcom,msm-bus,vectors-KBps = <0x37 0x200 0x0 0x0 0x37 0x200 0x30d40 0x61a80 0x37 0x200 0x493e0 0xc3500 0x37 0x200 0x61a80 0xf4240>;
+		clocks = <&{/soc/qcom,gcc@1800000} 0x37a21414 &{/soc/qcom,gcc@1800000} 0xd390d2 &{/soc/qcom,gcc@1800000} 0x94de4919 &{/soc/qcom,gcc@1800000} 0xd4415c9b>;
+		clock-names = "core_clk_src", "core_clk", "iface_clk", "bus_clk";
+		qcom,ce-opp-freq = <0x5f5e100>;
+	};
+};
+
+&{/soc} {
+	/delete-node/ qseecom@85b00000;
+};
+
+&{/soc} {
+	sar_power_device {
+		compatible = "sar-power";
+		interrupt-parent = <&{/soc/pinctrl@1000000/gp/msm_gpio}>;
+		interrupts = <0x43 0x2>;
+		sar-power-rf-detect,gpios = <&{/soc/pinctrl@1000000/gp/msm_gpio} 0x43 0x0>;
+		pinctrl-names = "default";
+		pinctrl-0 = <&{/soc/pinctrl@1000000/sar_power_rf_detect/sar_power_no_pull}>;
+	};
+};
+
+&{/soc/sdhci@7824900} {
+	pinctrl-0 = <&{/soc/pinctrl@1000000/pmx_sdc1_clk/clk_on} &{/soc/pinctrl@1000000/pmx_sdc1_cmd/cmd_on} &{/soc/pinctrl@1000000/pmx_sdc1_data/data_on} &{/soc/pinctrl@1000000/pmx_sdc1_rclk/rclk_on}>;
+	pinctrl-1 = <&{/soc/pinctrl@1000000/pmx_sdc1_clk/clk_off} &{/soc/pinctrl@1000000/pmx_sdc1_cmd/cmd_off} &{/soc/pinctrl@1000000/pmx_sdc1_data/data_off} &{/soc/pinctrl@1000000/pmx_sdc1_rclk/rclk_off}>;
+	pinctrl-names = "active", "sleep";
+	qcom,nonremovable;
+	qcom,vdd-always-on;
+	qcom,vdd-current-level = <0xc8 0x8b290>;
+	qcom,vdd-io-always-on;
+	qcom,vdd-io-current-level = <0xc8 0x4f588>;
+	qcom,vdd-io-lpm-sup;
+	qcom,vdd-io-voltage-level = <0x1b7740 0x1b7740>;
+	qcom,vdd-voltage-level = <0x2c4020 0x2c4020>;
+	status = "ok";
+	vdd-io-supply = <&{/soc/qcom,rpm-smd/rpm-regulator-ldoa5/regulator-l5}>;
+	vdd-supply = <&{/soc/qcom,rpm-smd/rpm-regulator-ldoa8/regulator-l8}>;
+};
+
+&{/soc/sdhci@7864900} {
+	#address-cells = <0x0>;
+	#interrupt-cells = <0x1>;
+	cd-gpios = <&{/soc/pinctrl@1000000/gp/msm_gpio} 0x64 0x1>;
+	interrupt-map = <0x0 0x1 0x0 0x7d 0x0 0x1 0x1 0x0 0xdd 0x0 0x2 0x41 0x64 0x0>;
+	interrupt-map-mask = <0xffffffff>;
+	interrupt-names = "hc_irq", "pwr_irq", "status_irq";
+	interrupt-parent = <&{/soc/sdhci@7864900}>;
+	interrupts = <0x0 0x1 0x2>;
+	pinctrl-0 = <&{/soc/pinctrl@1000000/pmx_sdc2_clk/clk_on} &{/soc/pinctrl@1000000/pmx_sdc2_cmd/cmd_on} &{/soc/pinctrl@1000000/pmx_sdc2_data/data_on} &{/soc/pinctrl@1000000/sdhc2_cd_pin/cd_on}>;
+	pinctrl-1 = <&{/soc/pinctrl@1000000/pmx_sdc2_clk/clk_off} &{/soc/pinctrl@1000000/pmx_sdc2_cmd/cmd_off} &{/soc/pinctrl@1000000/pmx_sdc2_data/data_off} &{/soc/pinctrl@1000000/sdhc2_cd_pin/cd_off}>;
+	pinctrl-names = "active", "sleep";
+	qcom,vdd-current-level = <0x3a98 0xc3500>;
+	qcom,vdd-io-current-level = <0xc8 0x55f0>;
+	qcom,vdd-io-voltage-level = <0x1b7740 0x2d0370>;
+	qcom,vdd-voltage-level = <0x2d0370 0x2d0370>;
+	status = "ok";
+	vdd-io-supply = <&{/soc/qcom,rpm-smd/rpm-regulator-ldoa12/regulator-l12}>;
+	vdd-supply = <&{/soc/qcom,rpm-smd/rpm-regulator-ldoa11/regulator-l11}>;
+};
+
+&{/soc/sdhci@7a24900} {
+	pinctrl-0 = <&{/soc/pinctrl@1000000/pmx_sdc3_clk/clk_on} &{/soc/pinctrl@1000000/pmx_sdc3_cmd/cmd_on} &{/soc/pinctrl@1000000/pmx_sdc3_dat/dat_on} &{/soc/pinctrl@1000000/sdc3_wlan_gpio/sdc3_wlan_gpio_active}>;
+	pinctrl-1 = <&{/soc/pinctrl@1000000/pmx_sdc3_clk/clk_off} &{/soc/pinctrl@1000000/pmx_sdc3_cmd/cmd_off} &{/soc/pinctrl@1000000/pmx_sdc3_dat/dat_off} &{/soc/pinctrl@1000000/sdc3_wlan_gpio/sdc3_wlan_gpio_sleep}>;
+	pinctrl-names = "active", "sleep";
+	qcom,vdd-current-level = <0xc8 0x9c018>;
+	qcom,vdd-io-always-on;
+	qcom,vdd-io-current-level = <0xc8 0x9c018>;
+	qcom,vdd-io-voltage-level = <0x1b7740 0x1b7740>;
+	qcom,vdd-voltage-level = <0x1b7740 0x1b7740>;
+	vdd-io-supply = <&{/soc/qcom,rpm-smd/rpm-regulator-ldoa5/regulator-l5}>;
+	vdd-supply = <&{/soc/qcom,rpm-smd/rpm-regulator-ldoa5/regulator-l5}>;
+};
+
+&{/soc/serial@78b0000} {
+	pinctrl-0 = <&{/soc/pinctrl@1000000/pmx-uartconsole/uart-console}>;
+	pinctrl-names = "default";
+	status = "ok";
+};
+
+&{/soc/slim@c140000} {
+	status = "disabled";
+};
+
+&{/soc/slim@c140000/tasha_codec} {
+	swr_master {
+		compatible = "qcom,swr-wcd";
+		#address-cells = <0x2>;
+		#size-cells = <0x0>;
+		wsa881x@20170211 {
+			compatible = "qcom,wsa881x";
+			reg = <0x0 0x20170211>;
+			qcom,spkr-sd-n-gpio = <&{/soc/pinctrl@1000000/gp/msm_gpio} 0x84 0x0>;
+		};
+		wsa881x@20170212 {
+			compatible = "qcom,wsa881x";
+			reg = <0x0 0x20170212>;
+			qcom,spkr-sd-n-gpio = <&{/soc/pinctrl@1000000/gp/msm_gpio} 0x84 0x0>;
+		};
+		wsa881x@21170213 {
+			compatible = "qcom,wsa881x";
+			reg = <0x0 0x21170213>;
+			qcom,spkr-sd-n-gpio = <&{/soc/pinctrl@1000000/gp/msm_gpio} 0x84 0x0>;
+		};
+		wsa881x@21170214 {
+			compatible = "qcom,wsa881x";
+			reg = <0x0 0x21170214>;
+			qcom,spkr-sd-n-gpio = <&{/soc/pinctrl@1000000/gp/msm_gpio} 0x84 0x0>;
+		};
+	};
+};
+
+&{/soc/tpiu@820000} {
+	pinctrl-0 = <&{/soc/pinctrl@1000000/pmx_qdsd_clk/clk_sdcard} &{/soc/pinctrl@1000000/pmx_qdsd_cmd/cmd_sdcard} &{/soc/pinctrl@1000000/pmx_qdsd_data0/data0_sdcard} &{/soc/pinctrl@1000000/pmx_qdsd_data1/data1_sdcard} &{/soc/pinctrl@1000000/pmx_qdsd_data2/data2_sdcard} &{/soc/pinctrl@1000000/pmx_qdsd_data3/data3_sdcard}>;
+	pinctrl-1 = <&{/soc/pinctrl@1000000/pmx_qdsd_clk/clk_trace} &{/soc/pinctrl@1000000/pmx_qdsd_cmd/cmd_trace} &{/soc/pinctrl@1000000/pmx_qdsd_data0/data0_trace} &{/soc/pinctrl@1000000/pmx_qdsd_data1/data1_trace} &{/soc/pinctrl@1000000/pmx_qdsd_data2/data2_trace} &{/soc/pinctrl@1000000/pmx_qdsd_data3/data3_trace}>;
+	pinctrl-2 = <&{/soc/pinctrl@1000000/pmx_qdsd_cmd/cmd_uart} &{/soc/pinctrl@1000000/pmx_qdsd_data0/data0_uart} &{/soc/pinctrl@1000000/pmx_qdsd_data1/data1_uart} &{/soc/pinctrl@1000000/pmx_qdsd_data2/data2_uart} &{/soc/pinctrl@1000000/pmx_qdsd_data3/data3_uart}>;
+	pinctrl-3 = <&{/soc/pinctrl@1000000/pmx_qdsd_clk/clk_swdtrc} &{/soc/pinctrl@1000000/pmx_qdsd_cmd/cmd_swdtrc} &{/soc/pinctrl@1000000/pmx_qdsd_data0/data0_swdtrc} &{/soc/pinctrl@1000000/pmx_qdsd_data1/data1_swdtrc} &{/soc/pinctrl@1000000/pmx_qdsd_data2/data2_swdtrc} &{/soc/pinctrl@1000000/pmx_qdsd_data3/data3_swdtrc}>;
+	pinctrl-4 = <&{/soc/pinctrl@1000000/pmx_qdsd_cmd/cmd_jtag} &{/soc/pinctrl@1000000/pmx_qdsd_data0/data0_jtag} &{/soc/pinctrl@1000000/pmx_qdsd_data1/data1_jtag} &{/soc/pinctrl@1000000/pmx_qdsd_data2/data2_jtag} &{/soc/pinctrl@1000000/pmx_qdsd_data3/data3_jtag}>;
+	pinctrl-5 = <&{/soc/pinctrl@1000000/pmx_qdsd_clk/clk_spmi} &{/soc/pinctrl@1000000/pmx_qdsd_cmd/cmd_spmi} &{/soc/pinctrl@1000000/pmx_qdsd_data0/data0_spmi} &{/soc/pinctrl@1000000/pmx_qdsd_data3/data3_spmi}>;
+	pinctrl-names = "sdcard", "trace", "swduart", "swdtrc", "jtag", "spmi";
+};
+
+&{/soc/usb@78db000} {
+	adc,channel_num = <0x11>;
+	pinctrl-0 = <&{/soc/pinctrl@1000000/usb-id-pin/default}>;
+	pinctrl-names = "default";
+	qcom,hsusb-otg-phy-init-temp-seq = <0x73 0x80 0x34 0x81 0x1b 0x82 0xffffffff>;
+	qcom,usbid_adc_used;
+	qcom,usbidvol-gpio = <&{/soc/pinctrl@1000000/gp/msm_gpio} 0x26 0x0>;
+	qcom,usbidvol-vadc = <0x10e>;
+};
