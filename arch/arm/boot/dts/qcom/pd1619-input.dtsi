@@ -1,0 +1,209 @@
+/* Reconstructed from the hardware-verified PD1619 stock DTB. */
+
+&{/soc} {
+	fp_id {
+		compatible = "fp-id";
+		status = "ok";
+		vivo,project-name = "PD1619";
+		fp_id,gpios = <&{/soc/pinctrl@1000000/gp/msm_gpio} 0x8f 0x0>;
+		vcc_fpc-supply = <&{/soc/qcom,rpm-smd/rpm-regulator-ldoa22/regulator-l22}>;
+		pinctrl-names = "fp_id_pull_up", "fp_id_pull_down";
+		pinctrl-0 = <&{/soc/pinctrl@1000000/fp_id_gpio/fp_id_gpio_up}>;
+		pinctrl-1 = <&{/soc/pinctrl@1000000/fp_id_gpio/fp_id_gpio_down}>;
+	};
+};
+
+&{/soc} {
+	gpio_keys {
+		compatible = "gpio-keys";
+		input-name = "gpio-keys";
+		pinctrl-names = "tlmm_gpio_key_active", "tlmm_gpio_key_suspend";
+		pinctrl-0 = <&{/soc/pinctrl@1000000/tlmm_gpio_key/gpio_key_active}>;
+		pinctrl-1 = <&{/soc/pinctrl@1000000/tlmm_gpio_key/gpio_key_suspend}>;
+		vol_up {
+			label = "volume_up";
+			gpios = <&{/soc/pinctrl@1000000/gp/msm_gpio} 0x71 0x1>;
+			linux,input-type = <0x1>;
+			linux,code = <0x73>;
+			gpio-key,wakeup;
+			debounce-interval = <0xf>;
+		};
+		home {
+			label = "fpc_key";
+			gpios = <&{/soc/pinctrl@1000000/gp/msm_gpio} 0x90 0x1>;
+			linux,input-type = <0x1>;
+			linux,code = <0x66>;
+			gpio-key,wakeup;
+			debounce-interval = <0x32>;
+		};
+	};
+};
+
+&{/soc/i2c@78b8000} {
+	rmi_i2c@20 {
+		compatible = "synaptics,synaptics-incell";
+		reg = <0x20>;
+		interrupt-parent = <&{/soc/pinctrl@1000000/gp/msm_gpio}>;
+		interrupts = <0x41 0x2008>;
+		vcc_i2c-supply = <&{/soc/qcom,rpm-smd/rpm-regulator-ldoa5/regulator-l5}>;
+		pinctrl-names = "default";
+		pinctrl-0 = <&{/soc/pinctrl@1000000/pmx_ts_int_active/ts_int_active}>;
+		synaptics,irq-gpio = <&{/soc/pinctrl@1000000/gp/msm_gpio} 0x41 0x0>;
+		synaptics,attn_polarity = <0x2>;
+		synaptics,power-on-state = <0x1>;
+		synaptics,irq-on-state = <0x0>;
+		synaptics,power-delay-ms = <0xc8>;
+		synaptics,reset-delay-ms = <0xc8>;
+		synaptics,reset-on-state = <0x0>;
+		synaptics,reset-active-ms = <0x14>;
+		synaptics,ub-i2c-addr = <0x2c>;
+		ts-dimension-by-lcm = <0x1>;
+		ts-suspend-resume = <0x0>;
+		lcd-dimension-x = <0x438>;
+		lcd-dimension-y = <0x780>;
+		ts-dimension-x = <0x438>;
+		ts-dimension-y = <0x780>;
+		ts-dclick-trip-x-area = <0x8c>;
+		ts-dclick-trip-y-area = <0xc8>;
+		ts-dclick-two-fingers-x-area = <0xc8>;
+		ts-dclick-two-fingers-y-area = <0xbe>;
+		ts-fixed-key-type = <0x0>;
+		ts-virt-key = "0x01:139:117:1345:130:100:0x01:172:360:1345:140:100:0x01:158:603:1345:130:100";
+		independent-button;
+	};
+};
+
+&{/soc/i2c@7af8000} {
+	cyttsp_i2c@28 {
+		compatible = "cyttsp,cyttsp-button";
+		reg = <0x28>;
+		interrupt-parent = <&{/soc/pinctrl@1000000/gp/msm_gpio}>;
+		interrupts = <0x15 0x2008>;
+		vcc_i2c-supply = <&{/soc/qcom,rpm-smd/rpm-regulator-ldoa5/regulator-l5}>;
+		cyttsp,vdd-gpio = <&{/soc/pinctrl@1000000/gp/msm_gpio} 0x85 0x0>;
+		pinctrl-names = "default";
+		pinctrl-0 = <&{/soc/pinctrl@1000000/pmx_visual_key_int_active/visual_key_int_active}>;
+		cyttsp,irq-gpio = <&{/soc/pinctrl@1000000/gp/msm_gpio} 0x15 0x0>;
+		cyttsp,irqflags = <0x2>;
+		cyttsp,attn_polarity = <0x0>;
+		cyttsp,button-status-reg = <0x4a>;
+		cyttsp,standby-reg = <0xff>;
+		cyttsp,bootloader-addr = <0x24>;
+		cyttsp,key-num = <0x3>;
+		cyttsp,key-codes = <0xac 0x9e 0x8b>;
+		cyttsp,default-config = <0x0>;
+		cyttsp,config-array-size = <0x1>;
+		cyttsp,input-name = "virtual_key";
+		cyttsp,cut-off-power;
+		cyttsp,menu-cp-max = <0xf>;
+		cyttsp,menu-cp-min = <0x5>;
+		cyttsp,bakc-cp-max = <0x14>;
+		cyttsp,back-cp-min = <0x8>;
+		cyttsp,shield-cp-max = <0x3c>;
+		cyttsp,shield-cp-min = <0x14>;
+		cyttsp,cmod-cp-max = <0xa8c>;
+		cyttsp,cmod-cp-min = <0x578>;
+		cyttsp,ctank-cp-max = <0x2af8>;
+		cyttsp,ctank-cp-min = <0x1770>;
+		cyttsp,menu-rawcount-max = <0x9c4>;
+		cyttsp,menu-rawcount-min = <0x5dc>;
+		cyttsp,back-rawcount-max = <0x9c4>;
+		cyttsp,back-rawcount-min = <0x5dc>;
+		panel0 {
+			cyttsp,panel-id = <0x0>;
+			cyttsp,fw-name = "CYFW_PD1602.bin";
+		};
+	};
+};
+
+&{/soc} {
+	spi@0x78B7000 {
+		status = "ok";
+		compatible = "qcom,spi-qup-v2";
+		#address-cells = <0x1>;
+		#size-cells = <0x0>;
+		reg-names = "spi_physical";
+		reg = <0x78b7000 0x600>;
+		interrupt-names = "spi_irq";
+		interrupts = <0x0 0x61 0x0>;
+		spi-max-frequency = <0x4c4b40>;
+		fpc_fpc1245@0 {
+			compatible = "fpc,fpc1245";
+			spi-max-frequency = <0x493e00>;
+			reg = <0x0>;
+			input-device-name = "fpc1245";
+			interrupt-parent = <&{/soc/pinctrl@1000000/gp/msm_gpio}>;
+			interrupts = <0x6a 0x0>;
+			fpc,use_fpc2050 = <0x1>;
+			fpc,enable-on-boot;
+			fpc,enable-wakeup;
+			fpc,event-type = <0x4>;
+			fpc,event-code = <0x4>;
+			fpc,no_home_key = <0x0>;
+			spi-qup-id = <0x3>;
+			vcc_spi-supply = <&{/soc/qcom,rpm-smd/rpm-regulator-ldoa22/regulator-l22}>;
+			fpc,gpio_irq = <0x41 0x6a 0x0>;
+			clock-names = "iface_clk", "core_clk";
+			clocks = <&{/soc/qcom,gcc@1800000} 0x8caa5b4f &{/soc/qcom,gcc@1800000} 0xfb978880>;
+			pinctrl-names = "fpc_irq_active";
+			pinctrl-0 = <&{/soc/pinctrl@1000000/fpc_irq/active}>;
+		};
+		goodix_gf5269m@1 {
+			compatible = "goodix,fingerprint";
+			spi-max-frequency = <0x493e00>;
+			reg = <0x1>;
+			interrupt-parent = <&{/soc/pinctrl@1000000/gp/msm_gpio}>;
+			interrupts = <0x30 0x0>;
+			spi-qup-id = <0x3>;
+			goodix,gpio_reset = <0x41 0x14 0x0>;
+			goodix,gpio_irq = <0x41 0x6a 0x0>;
+			vcc_spi-supply = <&{/soc/qcom,rpm-smd/rpm-regulator-ldoa22/regulator-l22}>;
+			vdd_ana-supply = <&{/soc/qcom,rpm-smd/rpm-regulator-ldoa22/regulator-l22}>;
+			vdd_io-supply = <&{/soc/qcom,rpm-smd/rpm-regulator-ldoa22/regulator-l22}>;
+			clock-names = "iface_clk", "core_clk";
+			clocks = <&{/soc/qcom,gcc@1800000} 0x8caa5b4f &{/soc/qcom,gcc@1800000} 0xfb978880>;
+		};
+	};
+};
+
+&{/soc} {
+	spi@0x7AF7000 {
+		status = "disabled";
+		compatible = "qcom,spi-qup-v2";
+		reg-names = "spi_physical", "spi_bam_physical";
+		reg = <0x7af7000 0x600 0x7ac4000 0x1f000>;
+		interrupt-names = "spi_irq", "spi_bam_irq";
+		interrupts = <0x0 0x12d 0x0 0x0 0xef 0x0>;
+		spi-max-frequency = <0x2faf080>;
+		pinctrl-names = "spi_default", "spi_sleep";
+		pinctrl-0 = <&{/soc/pinctrl@1000000/spi7_active/spi7_default} &{/soc/pinctrl@1000000/spi7_cs0_active/cs7_active} &{/soc/pinctrl@1000000/spi7_clk_active/spi7_clk_default}>;
+		pinctrl-1 = <&{/soc/pinctrl@1000000/spi7_suspend/spi7_sleep} &{/soc/pinctrl@1000000/spi7_cs0_suspend/cs7_sleep} &{/soc/pinctrl@1000000/spi7_clk_suspend/spi7_clk_sleep}>;
+		clocks = <&{/soc/qcom,gcc@1800000} 0x8f283c1d &{/soc/qcom,gcc@1800000} 0xc68509d6>;
+		clock-names = "iface_clk", "core_clk";
+		qcom,infinite-mode = <0x0>;
+		qcom,use-bam;
+		qcom,use-pinctrl;
+		qcom,ver-reg-exists;
+		qcom,bam-consumer-pipe-index = <0x8>;
+		qcom,bam-producer-pipe-index = <0x9>;
+		qcom,master-id = <0x54>;
+	};
+};
+
+&{/soc} {
+	touchscreencfg {
+		compatible = "vivo,touchscreen-config";
+		vivo,ts-product-name = "PD1619A";
+		vivo,use-ic-list = "td4322";
+		vivo,ts-gloves-mode = <0x0>;
+		vivo,ts-large-obj-suppression = <0x1>;
+		vivo,ts-dclick-wake = <0x1>;
+		vivo,ts-gesture-mode = <0x1>;
+		vivo,ts-custom-gesture = <0x1>;
+		vivo,ts-module-id-methods = <0x2>;
+		vivo,ts-fw-upgrade-lcd-referrence = <0x0>;
+		vivo,ts-anti-esd = <0x1>;
+		vivo,ts-charger-conn-judge = <0x1>;
+		vivo,ts-module-smt-mode = <0x1>;
+	};
+};
