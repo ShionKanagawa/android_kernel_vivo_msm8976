@@ -1,0 +1,473 @@
+/* Reconstructed from the hardware-verified PD1619 stock DTB. */
+
+&{/soc/pinctrl@1000000} {
+	cdc-dmic-lines {
+		qcom,pins = <0x27 0x43>;
+		qcom,num-grp-pins = <0x1>;
+		qcom,pin-func = <0x1>;
+		label = "cdc-dmic-lines";
+		status = "disabled";
+		dmic_lines_on {
+			drive-strength = <0x7>;
+			bias-pull-none;
+		};
+		dmic_lines_off {
+			drive-strength = <0x7>;
+			bias-disable;
+		};
+	};
+};
+
+&{/soc/pinctrl@1000000} {
+	fp_id_gpio {
+		qcom,num-grp-pins = <0x1>;
+		label = "fp_id_gpio";
+		qcom,pins = <0x27 0x8f>;
+		qcom,pin-func = <0x0>;
+		default {
+			drive-strength = <0x2>;
+			bias-pull-up;
+			input-enable;
+		};
+		fp_id_gpio_up {
+			drive-strength = <0x2>;
+			bias-pull-up;
+			input-enable;
+		};
+		fp_id_gpio_down {
+			drive-strength = <0x2>;
+			bias-pull-down;
+			input-enable;
+		};
+	};
+};
+
+&{/soc/pinctrl@1000000} {
+	fpc_irq {
+		qcom,pin-func = <0x0>;
+		label = "fpc_irq";
+		qcom,pins = <0x27 0x6a>;
+		qcom,num-grp-pins = <0x1>;
+		active {
+			drive-strength = <0x2>;
+			bias-pull-down;
+			input-enable;
+		};
+	};
+};
+
+&{/soc/pinctrl@1000000} {
+	fpc_reset {
+		qcom,pin-func = <0x0>;
+		label = "fpc_reset";
+		active {
+			drive-strength = <0x2>;
+			bias-disable;
+			output-high;
+		};
+		reset {
+			drive-strength = <0x2>;
+			bias-disable;
+			output-low;
+		};
+	};
+};
+
+&{/soc/pinctrl@1000000} {
+	headset_irq {
+		qcom,pins = <0x27 0x23>;
+		qcom,num-grp-pins = <0x1>;
+		qcom,pin-func = <0x0>;
+		label = "headset_gpio_irq";
+		headset_gpio_irq_default {
+			drive-strength = <0x2>;
+			bias-disable;
+		};
+	};
+};
+
+&{/soc/pinctrl@1000000} {
+	i2c_9_default {
+		qcom,pins = <0x27 0x45 0x27 0x6b>;
+		qcom,num-grp-pins = <0x2>;
+		qcom,pin-func = <0x0>;
+		label = "i2c_9_default";
+		i2c_9_default {
+			drive-strength = <0x2>;
+			bias-disable;
+		};
+	};
+};
+
+&{/soc/pinctrl@1000000} {
+	pmx_1602_visual_key_int_active {
+		qcom,pins = <0x27 0x45>;
+		qcom,pin-func = <0x0>;
+		qcom,num-grp-pins = <0x1>;
+		label = "pmx_1602_visual_key_int_active";
+		pd1602_visual_key_int_active {
+			drive-strength = <0x8>;
+			bias-pull-up;
+		};
+	};
+};
+
+&{/soc/pinctrl@1000000} {
+	pmx_1603_visual_key_int_active {
+		qcom,pins = <0x27 0x45>;
+		qcom,pin-func = <0x0>;
+		qcom,num-grp-pins = <0x1>;
+		label = "pmx_1603_visual_key_int_active";
+		pd1603_visual_key_int_active {
+			drive-strength = <0x8>;
+			bias-pull-up;
+		};
+	};
+};
+
+&{/soc/pinctrl@1000000} {
+	pmx_3508_ts_int_active {
+		qcom,pins = <0x27 0x41>;
+		qcom,pin-func = <0x0>;
+		qcom,num-grp-pins = <0x1>;
+		label = "pmx_3508_ts_int_active";
+		s3508_ts_int_active {
+			drive-strength = <0x8>;
+			bias-pull-up;
+		};
+	};
+};
+
+&{/soc/pinctrl@1000000} {
+	pmx_3508_ts_int_suspend {
+		qcom,pins = <0x27 0x41>;
+		qcom,pin-func = <0x0>;
+		qcom,num-grp-pins = <0x1>;
+		label = "pmx_3508_ts_int_suspend";
+		s3508_ts_int_suspend {
+			drive-strength = <0x2>;
+			bias-pull-down;
+		};
+	};
+};
+
+&{/soc/pinctrl@1000000} {
+	pmx_3508_ts_reset_active {
+		qcom,pins = <0x27 0x40>;
+		qcom,pin-func = <0x0>;
+		qcom,num-grp-pins = <0x1>;
+		label = "pmx_3508_ts_reset_active";
+		s3508_ts_reset_active {
+			drive-strength = <0x8>;
+			bias-disable;
+		};
+	};
+};
+
+&{/soc/pinctrl@1000000} {
+	pmx_ftm3_ts_int_active {
+		qcom,pins = <0x27 0x41>;
+		qcom,pin-func = <0x0>;
+		qcom,num-grp-pins = <0x1>;
+		label = "pmx_ftm3_ts_int_active";
+		ftm3_ts_int_active {
+			drive-strength = <0x8>;
+			bias-pull-up;
+		};
+	};
+};
+
+&{/soc/pinctrl@1000000} {
+	pmx_ftm3_ts_int_suspend {
+		qcom,pins = <0x27 0x41>;
+		qcom,pin-func = <0x0>;
+		qcom,num-grp-pins = <0x1>;
+		label = "pmx_ftm3_ts_int_suspend";
+		ftm3_ts_int_suspend {
+			drive-strength = <0x2>;
+			bias-pull-down;
+		};
+	};
+};
+
+&{/soc/pinctrl@1000000} {
+	pmx_ftm3_ts_reset_active {
+		qcom,pins = <0x27 0x40>;
+		qcom,pin-func = <0x0>;
+		qcom,num-grp-pins = <0x1>;
+		label = "pmx_ftm3_ts_reset_active";
+		ftm3_ts_reset_active {
+			drive-strength = <0x8>;
+			bias-disable;
+		};
+	};
+};
+
+&{/soc/pinctrl@1000000} {
+	pmx_i2c_1 {
+		qcom,pins = <0x27 0x2 0x27 0x3>;
+		qcom,num-grp-pins = <0x2>;
+		qcom,pin-func = <0x3>;
+		label = "pmx_i2c_1";
+		i2c_1_active {
+			drive-strength = <0x2>;
+			bias-disable = <0x0>;
+		};
+		i2c_1_sleep {
+			drive-strength = <0x2>;
+			bias-disable = <0x0>;
+		};
+	};
+};
+
+&{/soc/pinctrl@1000000} {
+	pmx_i2c_gpio_8 {
+		qcom,pins = <0x27 0x12 0x27 0x13>;
+		qcom,num-grp-pins = <0x2>;
+		qcom,pin-func = <0x0>;
+		label = "pmx_i2c_gpio_8";
+		i2c_gpio_8 {
+			drive-strength = <0x2>;
+			bias-disable;
+		};
+	};
+};
+
+&{/soc/pinctrl@1000000/pmx_mdss} {
+	qcom,num-grp-pins = <0x5>;
+	qcom,pins = <0x27 0x19 0x27 0x10 0x27 0x24 0x27 0x7e 0x27 0xd>;
+};
+
+&{/soc/pinctrl@1000000/pmx_mdss/suspend} {
+	bias-disable = <0x0>;
+	drive-strength = <0x8>;
+};
+
+&{/soc/pinctrl@1000000/pmx_mdss_te} {
+	qcom,num-grp-pins = <0x1>;
+	qcom,pins = <0x27 0x18>;
+};
+
+&{/soc/pinctrl@1000000} {
+	pmx_pd1635_ts_reset_active {
+		qcom,pins = <0x27 0x6b>;
+		qcom,pin-func = <0x0>;
+		qcom,num-grp-pins = <0x1>;
+		label = "pmx_ts_reset_active";
+		pd1635_ts_reset_active {
+			drive-strength = <0x8>;
+			bias-pull-up;
+		};
+	};
+};
+
+&{/soc/pinctrl@1000000} {
+	pmx_sdc1_clk_PD1635 {
+		qcom,pins = <0x28 0x0>;
+		qcom,num-grp-pins = <0x1>;
+		label = "sdc1-clk";
+		clk_on {
+			bias-disable;
+			drive-strength = <0x8>;
+		};
+		clk_off {
+			bias-disable;
+			drive-strength = <0x2>;
+		};
+	};
+};
+
+&{/soc/pinctrl@1000000/pmx_ts_int_active/ts_int_active} {
+	/delete-property/ bias-pull-up;
+	bias-disable;
+};
+
+&{/soc/pinctrl@1000000/pmx_ts_int_suspend/ts_int_suspend} {
+	/delete-property/ bias-pull-down;
+	bias-disable;
+};
+
+&{/soc/pinctrl@1000000} {
+	pmx_visual_key_int_active {
+		qcom,pins = <0x27 0x15>;
+		qcom,pin-func = <0x0>;
+		qcom,num-grp-pins = <0x1>;
+		label = "pmx_visual_key_int_active";
+		visual_key_int_active {
+			drive-strength = <0x8>;
+			bias-pull-up;
+		};
+	};
+};
+
+&{/soc/pinctrl@1000000/pri-tlmm-lines} {
+	qcom,num-grp-pins = <0x4>;
+	qcom,pins = <0x27 0x7b 0x27 0x7c 0x27 0x7d 0x27 0x7f>;
+};
+
+&{/soc/pinctrl@1000000/pri-tlmm-lines/pri_tlmm_lines_act} {
+	bias-disable;
+};
+
+&{/soc/pinctrl@1000000} {
+	sar_power_rf_detect {
+		qcom,pin-func = <0x0>;
+		qcom,num-grp-pins = <0x1>;
+		label = "sar_power_state";
+		qcom,pins = <0x27 0x43>;
+		sar_power_no_pull {
+			drive-strength = <0x2>;
+			bias-disable;
+		};
+	};
+};
+
+&{/soc/pinctrl@1000000} {
+	spi7_active {
+		qcom,pins = <0x27 0x6c 0x27 0x6d>;
+		qcom,num-grp-pins = <0x2>;
+		qcom,pin-func = <0x2>;
+		label = "spi7-active";
+		spi7_default {
+			drive-strength = <0xc>;
+			bias-disable = <0x0>;
+		};
+	};
+};
+
+&{/soc/pinctrl@1000000} {
+	spi7_clk_active {
+		qcom,pins = <0x27 0x6f>;
+		qcom,num-grp-pins = <0x1>;
+		qcom,pin-func = <0x1>;
+		label = "spi7-clk-active";
+		spi7_clk_default {
+			drive-strength = <0x6>;
+			bias-disable = <0x0>;
+		};
+	};
+};
+
+&{/soc/pinctrl@1000000} {
+	spi7_clk_suspend {
+		qcom,pins = <0x27 0x6f>;
+		qcom,num-grp-pins = <0x1>;
+		qcom,pin-func = <0x0>;
+		label = "spi7-clk-suspend";
+		spi7_clk_sleep {
+			drive-strength = <0x2>;
+			bias-pull-down;
+		};
+	};
+};
+
+&{/soc/pinctrl@1000000} {
+	spi7_cs0_active {
+		qcom,pins = <0x27 0x6e>;
+		qcom,num-grp-pins = <0x1>;
+		qcom,pin-func = <0x1>;
+		label = "spi7-cs0-active";
+		cs7_active {
+			drive-strength = <0x2>;
+			bias-disable = <0x0>;
+		};
+	};
+};
+
+&{/soc/pinctrl@1000000} {
+	spi7_cs0_suspend {
+		qcom,pins = <0x27 0x6e>;
+		qcom,num-grp-pins = <0x1>;
+		qcom,pin-func = <0x0>;
+		label = "spi7-cs0-suspend";
+		cs7_sleep {
+			drive-strength = <0x2>;
+			bias-disable = <0x0>;
+		};
+	};
+};
+
+&{/soc/pinctrl@1000000} {
+	spi7_suspend {
+		qcom,pins = <0x27 0x6c 0x27 0x6d>;
+		qcom,num-grp-pins = <0x2>;
+		qcom,pin-func = <0x0>;
+		label = "spi7-suspend";
+		spi7_sleep {
+			drive-strength = <0x2>;
+			bias-pull-down;
+		};
+	};
+};
+
+&{/soc/pinctrl@1000000/tlmm_gpio_key} {
+	qcom,num-grp-pins = <0x2>;
+	qcom,pins = <0x27 0x71 0x27 0x90>;
+};
+
+&{/soc/pinctrl@1000000} {
+	usb-id-pin {
+		pins = "gpio38";
+		qcom,num-grp-pins = <0x1>;
+		qcom,pin-func = <0x0>;
+		label = "usbid-vol-pin";
+		qcom,pins = <0x27 0x26>;
+		default {
+			drive-strength = <0x8>;
+			bias-pull-up;
+			output-high;
+		};
+	};
+};
+
+&{/soc/pinctrl@1000000} {
+	usb-sel-pin {
+		qcom,pins = <0x27 0x65>;
+		qcom,num-grp-pins = <0x1>;
+		qcom,pin-func = <0x0>;
+		label = "usb-sel-pin";
+		default {
+			drive-strength = <0x2>;
+			bias-disable = <0x0>;
+		};
+	};
+};
+
+&{/soc/pinctrl@1000000} {
+	usb-sw-en-pin {
+		qcom,pins = <0x27 0x42>;
+		qcom,num-grp-pins = <0x1>;
+		qcom,pin-func = <0x0>;
+		label = "usb-sw-en-pin";
+		default {
+			drive-strength = <0x2>;
+			bias-disable = <0x0>;
+		};
+	};
+};
+
+&{/soc/pinctrl@1000000} {
+	vivo_audio_gpio_cfg {
+		qcom,pins = <0x27 0x8e 0x27 0x73 0x27 0x3e 0x27 0x87 0x27 0x7e>;
+		qcom,pin-func = <0x0>;
+		qcom,num-grp-pins = <0x5>;
+		label = "vivo_audio_gpio";
+		vivo_audio_gpio_state {
+			drive-strength = <0x2>;
+			bias-disable = <0x0>;
+		};
+	};
+};
+
+&{/soc/pinctrl@1000000} {
+	vivo_headset_gpio_cfg {
+		qcom,pins = <0x27 0x73>;
+		qcom,pin-func = <0x0>;
+		qcom,num-grp-pins = <0x1>;
+		label = "vivo_headset_gpio";
+		vivo_headset_gpio_state {
+			drive-strength = <0x2>;
+			bias-pull-up;
+		};
+	};
+};

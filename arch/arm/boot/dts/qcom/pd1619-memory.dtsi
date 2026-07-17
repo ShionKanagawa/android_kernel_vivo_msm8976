@@ -1,0 +1,22 @@
+/* Reconstructed from the hardware-verified PD1619 stock DTB. */
+
+&{/memory/other_ext_region@0} {
+	reg = <0x0 0x84700000 0x0 0x2100000>;
+};
+
+&{/memory/reloc_region@0} {
+	reg = <0x0 0x8c200000 0x0 0x1c00000>;
+};
+
+&{/memory} {
+	/delete-node/ splash_region@83000000;
+};
+
+&{/memory} {
+	cont_splash_mem: splash_region@8E000000 {
+		linux,reserve-contiguous-region;
+		linux,reserve-region;
+		reg = <0x0 0x8e000000 0x0 0x2800000>;
+		label = "cont_splash_mem";
+	};
+};
