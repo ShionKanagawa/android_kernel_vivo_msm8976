@@ -169,6 +169,7 @@ enum actuator_type {
 	ACTUATOR_PIEZO,
 	ACTUATOR_HVCM,
 	ACTUATOR_BIVCM,
+	ACTUATOR_MIDVCM,
 };
 
 enum msm_flash_driver_type {
