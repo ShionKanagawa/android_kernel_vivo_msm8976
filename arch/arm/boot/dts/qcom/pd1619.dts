@@ -1,0 +1,11 @@
+/*
+ * Vivo X9 Plus (PD1619)
+ *
+ * This initial source is a lossless representation of the PD1619 tree from
+ * the stock DTB bundle. Board components can be split into focused includes
+ * after this baseline has been verified on hardware.
+ */
+
+/dts-v1/;
+
+#include "pd1619.dtsi"
