@@ -35,9 +35,19 @@ static int fb_notifier_callback(struct notifier_block *p,
 	struct bl_trig_notifier *n = container_of(p,
 					struct bl_trig_notifier, notifier);
 	struct led_classdev *led = n->led;
-	struct fb_event *fb_event = data;
-	int *blank = fb_event->data;
-	int new_status = *blank ? BLANK : UNBLANK;
+	struct fb_event *fb_event;
+	int *blank;
+	int new_status;
+
+	if (event != FB_EVENT_BLANK || !data)
+		return 0;
+
+	fb_event = data;
+	if (!fb_event->data)
+		return 0;
+
+	blank = fb_event->data;
+	new_status = *blank ? BLANK : UNBLANK;
 
 	switch (event) {
 	case FB_EVENT_BLANK:
