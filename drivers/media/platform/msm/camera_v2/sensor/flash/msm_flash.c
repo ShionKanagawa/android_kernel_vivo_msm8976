@@ -35,6 +35,7 @@ static const struct of_device_id msm_flash_dt_match[] = {
 static struct msm_flash_table msm_i2c_flash_table;
 static struct msm_flash_table msm_gpio_flash_table;
 static struct msm_flash_table msm_pmic_flash_table;
+static struct led_trigger *global_switch_trigger;
 
 static struct msm_flash_table *flash_table[] = {
 	&msm_i2c_flash_table,
@@ -787,6 +788,10 @@ static int32_t msm_flash_get_pmic_source_info(
 			led_trigger_register_simple(
 				fctrl->switch_trigger_name,
 				&fctrl->switch_trigger);
+			if (!fctrl->switch_trigger)
+				fctrl->switch_trigger = global_switch_trigger;
+			else
+				global_switch_trigger = fctrl->switch_trigger;
 		}
 	}
 

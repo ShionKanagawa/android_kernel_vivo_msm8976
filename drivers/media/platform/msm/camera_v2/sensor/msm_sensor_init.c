@@ -24,6 +24,48 @@
 
 static struct msm_sensor_init_t *s_init;
 static struct v4l2_file_operations msm_sensor_init_v4l2_subdev_fops;
+
+#define VIVO_SUB_MODULE_MAX 13
+
+struct vivo_msm_sensor_info_t {
+	char sensor_name[MAX_SENSOR_NAME];
+	uint32_t session_id;
+	int32_t subdev_id[VIVO_SUB_MODULE_MAX];
+	int32_t subdev_intf[VIVO_SUB_MODULE_MAX];
+	uint8_t is_mount_angle_valid;
+	uint32_t sensor_mount_angle;
+	int modes_supported;
+	enum camb_position_t position;
+};
+
+struct vivo_sensor_init_cfg_data {
+	enum msm_sensor_init_cfg_type_t cfgtype;
+	struct vivo_msm_sensor_info_t probed_info;
+	char entity_name[MAX_SENSOR_NAME];
+	union {
+		void *setting;
+	} cfg;
+};
+
+#define VIDIOC_MSM_SENSOR_INIT_CFG_VIVO \
+	_IOWR('V', BASE_VIDIOC_PRIVATE + 10, \
+		struct vivo_sensor_init_cfg_data)
+
+#ifdef CONFIG_COMPAT
+struct vivo_sensor_init_cfg_data32 {
+	enum msm_sensor_init_cfg_type_t cfgtype;
+	struct vivo_msm_sensor_info_t probed_info;
+	char entity_name[MAX_SENSOR_NAME];
+	union {
+		compat_uptr_t setting;
+	} cfg;
+};
+
+#define VIDIOC_MSM_SENSOR_INIT_CFG32_VIVO \
+	_IOWR('V', BASE_VIDIOC_PRIVATE + 10, \
+		struct vivo_sensor_init_cfg_data32)
+#endif
+
 /* Static function declaration */
 static long msm_sensor_init_subdev_ioctl(struct v4l2_subdev *sd,
 	unsigned int cmd, void *arg);
@@ -99,6 +141,49 @@ static int32_t msm_sensor_driver_cmd(struct msm_sensor_init_t *s_init,
 	return rc;
 }
 
+static void msm_sensor_info_to_vivo(struct vivo_msm_sensor_info_t *vivo,
+	const struct msm_sensor_info_t *info)
+{
+	uint32_t i;
+
+	memset(vivo, 0, sizeof(*vivo));
+	strlcpy(vivo->sensor_name, info->sensor_name,
+		sizeof(vivo->sensor_name));
+	vivo->session_id = info->session_id;
+	for (i = 0; i < VIVO_SUB_MODULE_MAX; i++) {
+		vivo->subdev_id[i] = -1;
+		vivo->subdev_intf[i] = -1;
+	}
+	for (i = 0; i < SUB_MODULE_MAX; i++) {
+		vivo->subdev_id[i] = info->subdev_id[i];
+		vivo->subdev_intf[i] = info->subdev_intf[i];
+	}
+	vivo->is_mount_angle_valid = info->is_mount_angle_valid;
+	vivo->sensor_mount_angle = info->sensor_mount_angle;
+	vivo->modes_supported = info->modes_supported;
+	vivo->position = info->position;
+}
+
+static long msm_sensor_init_vivo_ioctl(struct msm_sensor_init_t *s_init,
+	struct vivo_sensor_init_cfg_data *vivo)
+{
+	struct sensor_init_cfg_data data;
+	long rc;
+
+	memset(&data, 0, sizeof(data));
+	data.cfgtype = vivo->cfgtype;
+	data.cfg.setting = vivo->cfg.setting;
+	CDBG("using Vivo sensor-init ABI, cfgtype %d", data.cfgtype);
+	rc = msm_sensor_driver_cmd(s_init, &data);
+	if (rc < 0)
+		return rc;
+
+	msm_sensor_info_to_vivo(&vivo->probed_info, &data.probed_info);
+	strlcpy(vivo->entity_name, data.entity_name,
+		sizeof(vivo->entity_name));
+	return 0;
+}
+
 static long msm_sensor_init_subdev_ioctl(struct v4l2_subdev *sd,
 	unsigned int cmd, void *arg)
 {
@@ -116,9 +201,12 @@ static long msm_sensor_init_subdev_ioctl(struct v4l2_subdev *sd,
 	case VIDIOC_MSM_SENSOR_INIT_CFG:
 		rc = msm_sensor_driver_cmd(s_init, arg);
 		break;
+	case VIDIOC_MSM_SENSOR_INIT_CFG_VIVO:
+		rc = msm_sensor_init_vivo_ioctl(s_init, arg);
+		break;
 
 	default:
-		pr_err_ratelimited("default\n");
+		pr_err_ratelimited("unknown ioctl 0x%x", cmd);
 		break;
 	}
 
@@ -152,6 +240,22 @@ static long msm_sensor_init_subdev_do_ioctl(
 		strlcpy(u32->entity_name, sensor_init_data.entity_name,
 			sizeof(sensor_init_data.entity_name));
 		return 0;
+	case VIDIOC_MSM_SENSOR_INIT_CFG32_VIVO: {
+		struct vivo_sensor_init_cfg_data32 *vivo32 = arg;
+		struct vivo_sensor_init_cfg_data vivo;
+
+		memset(&vivo, 0, sizeof(vivo));
+		vivo.cfgtype = vivo32->cfgtype;
+		vivo.cfg.setting = compat_ptr(vivo32->cfg.setting);
+		rc = msm_sensor_init_vivo_ioctl(
+			v4l2_get_subdevdata(sd), &vivo);
+		if (rc < 0)
+			return rc;
+		vivo32->probed_info = vivo.probed_info;
+		strlcpy(vivo32->entity_name, vivo.entity_name,
+			sizeof(vivo32->entity_name));
+		return 0;
+	}
 	default:
 		return msm_sensor_init_subdev_ioctl(sd, cmd, arg);
 	}
@@ -167,6 +271,13 @@ static long msm_sensor_init_subdev_fops_ioctl(
 static int __init msm_sensor_init_module(void)
 {
 	int ret = 0;
+
+	BUILD_BUG_ON(sizeof(struct vivo_msm_sensor_info_t) != 156);
+	BUILD_BUG_ON(sizeof(struct vivo_sensor_init_cfg_data) != 200);
+#ifdef CONFIG_COMPAT
+	BUILD_BUG_ON(sizeof(struct vivo_sensor_init_cfg_data32) != 196);
+#endif
+
 	/* Allocate memory for msm_sensor_init control structure */
 	s_init = kzalloc(sizeof(struct msm_sensor_init_t), GFP_KERNEL);
 	if (!s_init)
