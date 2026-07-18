@@ -214,5 +214,5 @@ x509.genkey:
 	@echo >>x509.genkey "basicConstraints=critical,CA:FALSE"
 	@echo >>x509.genkey "keyUsage=digitalSignature"
 	@echo >>x509.genkey "subjectKeyIdentifier=hash"
-	@echo >>x509.genkey "authorityKeyIdentifier=keyid"
+	@echo >>x509.genkey "authorityKeyIdentifier=keyid:always"
 endif
