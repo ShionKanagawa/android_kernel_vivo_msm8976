@@ -66,6 +66,7 @@ static int msm_pri_mi2s_rx_ch = 1;
 static int msm_proxy_rx_ch = 2;
 static int msm_vi_feed_tx_ch = 2;
 static int mi2s_rx_bit_format = SNDRV_PCM_FORMAT_S16_LE;
+static int pd1619_quin_rx_clock_format = SNDRV_PCM_FORMAT_S16_LE;
 
 static atomic_t quat_mi2s_clk_ref;
 static atomic_t quin_mi2s_clk_ref;
@@ -1798,6 +1799,11 @@ static int msm8952_pd1619_quin_set_rx_clock(unsigned int format)
 {
 	const int port_id = AFE_PORT_ID_QUINARY_MI2S_RX;
 	u32 frequency;
+	int ret;
+
+	if (atomic_read(&quin_mi2s_clk_ref) > 0 &&
+	    pd1619_quin_rx_clock_format == format)
+		return 0;
 
 	if (format == SNDRV_PCM_FORMAT_S24_LE ||
 	    format == SNDRV_PCM_FORMAT_S24_3LE)
@@ -1808,15 +1814,22 @@ static int msm8952_pd1619_quin_set_rx_clock(unsigned int format)
 	switch (q6core_get_avs_version()) {
 	case Q6_SUBSYS_AVS2_6:
 		mi2s_rx_clk_v1.clk_val1 = frequency;
-		return afe_set_lpass_clock(port_id, &mi2s_rx_clk_v1);
+		ret = afe_set_lpass_clock(port_id, &mi2s_rx_clk_v1);
+		break;
 	case Q6_SUBSYS_AVS2_7:
 		mi2s_rx_clk.enable = 1;
 		mi2s_rx_clk.clk_id = msm8952_get_clk_id(port_id);
 		mi2s_rx_clk.clk_freq_in_hz = frequency;
-		return afe_set_lpass_clock_v2(port_id, &mi2s_rx_clk);
+		ret = afe_set_lpass_clock_v2(port_id, &mi2s_rx_clk);
+		break;
 	default:
 		return -EINVAL;
 	}
+
+	if (!ret)
+		pd1619_quin_rx_clock_format = format;
+
+	return ret;
 }
 
 /* Q6 owns the QUIN clock; the machine driver only exposes its pins. */
@@ -1843,14 +1856,6 @@ static void msm8952_pd1619_quin_shutdown(
 		struct snd_pcm_substream *substream)
 {
 	int ret;
-
-	if (substream->stream == SNDRV_PCM_STREAM_PLAYBACK) {
-		ret = msm8952_pd1619_quin_set_rx_clock(
-				SNDRV_PCM_FORMAT_S16_LE);
-		if (ret < 0)
-			pr_err("%s: failed to restore QUIN RX clock: %d\n",
-				__func__, ret);
-	}
 
 	ret = msm_gpioset_suspend(CLIENT_WCD_INT, "quin_i2s");
 	if (ret < 0)
@@ -3538,6 +3543,7 @@ static int msm8952_asoc_machine_probe(struct platform_device *pdev)
 				dev_err(&pdev->dev,
 					"SmartPA calibration port close failed: %d\n",
 					ret);
+			pd1619_quin_rx_clock_format = SNDRV_PCM_FORMAT_S16_LE;
 			atomic_set(&quin_mi2s_clk_ref, 1);
 			dev_info(&pdev->dev, "SmartPA calibration done\n");
 		}
