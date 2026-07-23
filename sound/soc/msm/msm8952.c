@@ -1798,11 +1798,13 @@ static struct snd_soc_ops msm8952_quin_mi2s_be_ops = {
 static int msm8952_pd1619_quin_set_rx_clock(unsigned int format)
 {
 	const int port_id = AFE_PORT_ID_QUINARY_MI2S_RX;
+	unsigned int old_format = pd1619_quin_rx_clock_format;
 	u32 frequency;
+	u32 old_frequency;
+	bool clock_active = atomic_read(&quin_mi2s_clk_ref) > 0;
 	int ret;
 
-	if (atomic_read(&quin_mi2s_clk_ref) > 0 &&
-	    pd1619_quin_rx_clock_format == format)
+	if (clock_active && old_format == format)
 		return 0;
 
 	if (format == SNDRV_PCM_FORMAT_S24_LE ||
@@ -1817,10 +1819,30 @@ static int msm8952_pd1619_quin_set_rx_clock(unsigned int format)
 		ret = afe_set_lpass_clock(port_id, &mi2s_rx_clk_v1);
 		break;
 	case Q6_SUBSYS_AVS2_7:
+		if (clock_active) {
+			mi2s_rx_clk.enable = 0;
+			mi2s_rx_clk.clk_id = msm8952_get_clk_id(port_id);
+			ret = afe_set_lpass_clock_v2(port_id, &mi2s_rx_clk);
+			if (ret)
+				return ret;
+		}
+
 		mi2s_rx_clk.enable = 1;
 		mi2s_rx_clk.clk_id = msm8952_get_clk_id(port_id);
 		mi2s_rx_clk.clk_freq_in_hz = frequency;
 		ret = afe_set_lpass_clock_v2(port_id, &mi2s_rx_clk);
+		if (ret && clock_active) {
+			if (old_format == SNDRV_PCM_FORMAT_S24_LE ||
+			    old_format == SNDRV_PCM_FORMAT_S24_3LE)
+				old_frequency = Q6AFE_LPASS_IBIT_CLK_3_P072_MHZ;
+			else
+				old_frequency = Q6AFE_LPASS_IBIT_CLK_1_P536_MHZ;
+
+			mi2s_rx_clk.clk_freq_in_hz = old_frequency;
+			if (afe_set_lpass_clock_v2(port_id, &mi2s_rx_clk))
+				pr_err("%s: failed to restore QUIN RX clock\n",
+					__func__);
+		}
 		break;
 	default:
 		return -EINVAL;
