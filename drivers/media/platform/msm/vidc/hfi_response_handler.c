@@ -111,6 +111,10 @@ static void hfi_process_sess_evt_seq_changed(
 	int num_properties_changed;
 	struct hfi_frame_size *frame_sz;
 	struct hfi_profile_level *profile_level;
+	struct hfi_bit_depth *pixel_depth;
+	struct hfi_pic_struct *pic_struct;
+	struct hfi_colour_space *colour_info;
+	struct hfi_dpb_counts *dpb_counts;
 	u8 *data_ptr;
 	int prop_id;
 
@@ -162,6 +166,41 @@ static void hfi_process_sess_evt_seq_changed(
 					profile_level->level);
 				data_ptr +=
 					sizeof(struct hfi_profile_level);
+				break;
+			case HFI_PROPERTY_PARAM_VDEC_PIXEL_BITDEPTH:
+				data_ptr += sizeof(u32);
+				pixel_depth = (struct hfi_bit_depth *)data_ptr;
+				dprintk(VIDC_DBG,
+					"buffer type: %#x bitdepth: %#x\n",
+					pixel_depth->buffer_type,
+					pixel_depth->bit_depth);
+				data_ptr += sizeof(struct hfi_bit_depth);
+				break;
+			case HFI_PROPERTY_PARAM_VDEC_PIC_STRUCT:
+				data_ptr += sizeof(u32);
+				pic_struct = (struct hfi_pic_struct *)data_ptr;
+				dprintk(VIDC_DBG,
+					"progressive only: %#x\n",
+					pic_struct->progressive_only);
+				data_ptr += sizeof(struct hfi_pic_struct);
+				break;
+			case HFI_PROPERTY_PARAM_VDEC_COLOUR_SPACE:
+				data_ptr += sizeof(u32);
+				colour_info =
+					(struct hfi_colour_space *)data_ptr;
+				dprintk(VIDC_DBG, "colour space: %#x\n",
+					colour_info->colour_space);
+				data_ptr += sizeof(struct hfi_colour_space);
+				break;
+			case HFI_PROPERTY_PARAM_VDEC_DPB_COUNTS:
+				data_ptr += sizeof(u32);
+				dpb_counts = (struct hfi_dpb_counts *)data_ptr;
+				dprintk(VIDC_DBG,
+					"DPB counts: dpb %u ref %u buffering %u\n",
+					dpb_counts->max_dpb_count,
+					dpb_counts->max_ref_count,
+					dpb_counts->max_dec_buffering);
+				data_ptr += sizeof(struct hfi_dpb_counts);
 				break;
 			default:
 				dprintk(VIDC_ERR,

@@ -104,6 +104,8 @@ struct kioctx {
 	} ____cacheline_aligned_in_smp;
 
 	struct {
+		atomic_t	reqs_available;
+		unsigned	completed_events;
 		unsigned	tail;
 		spinlock_t	completion_lock;
 	} ____cacheline_aligned_in_smp;
@@ -286,10 +288,8 @@ static void free_ioctx_rcu(struct rcu_head *head)
  */
 static void free_ioctx(struct kioctx *ctx)
 {
-	struct aio_ring *ring;
 	struct io_event res;
 	struct kiocb *req;
-	unsigned head, avail;
 
 	spin_lock_irq(&ctx->ctx_lock);
 
@@ -303,22 +303,7 @@ static void free_ioctx(struct kioctx *ctx)
 
 	spin_unlock_irq(&ctx->ctx_lock);
 
-	ring = kmap_atomic(ctx->ring_pages[0]);
-	head = ring->head;
-	kunmap_atomic(ring);
-
-	while (atomic_read(&ctx->reqs_active) > 0) {
-		wait_event(ctx->wait,
-				head != ctx->tail ||
-				atomic_read(&ctx->reqs_active) <= 0);
-
-		avail = (head <= ctx->tail ? ctx->tail : ctx->nr_events) - head;
-
-		head += avail;
-		head %= ctx->nr_events;
-	}
-
-	WARN_ON(atomic_read(&ctx->reqs_active) < 0);
+	wait_event(ctx->wait, !atomic_read(&ctx->reqs_active));
 
 	aio_free_ring(ctx);
 
@@ -376,6 +361,8 @@ static struct kioctx *ioctx_alloc(unsigned nr_events)
 
 	if (aio_setup_ring(ctx) < 0)
 		goto out_freectx;
+
+	atomic_set(&ctx->reqs_available, ctx->nr_events - 1);
 
 	/* limit the number of system wide aios */
 	spin_lock(&aio_nr_lock);
@@ -503,6 +490,64 @@ void exit_aio(struct mm_struct *mm)
 	}
 }
 
+/*
+ * Reconcile completion slots returned through either io_getevents() or the
+ * userspace-mapped ring. Must be called with completion_lock held.
+ */
+static void refill_reqs_available(struct kioctx *ctx, unsigned head,
+				  unsigned tail)
+{
+	unsigned events_in_ring, completed;
+
+	head %= ctx->nr_events;
+	if (head <= tail)
+		events_in_ring = tail - head;
+	else
+		events_in_ring = ctx->nr_events - (head - tail);
+
+	completed = ctx->completed_events;
+	if (events_in_ring < completed)
+		completed -= events_in_ring;
+	else
+		completed = 0;
+
+	if (!completed)
+		return;
+
+	ctx->completed_events -= completed;
+	atomic_add(completed, &ctx->reqs_available);
+}
+
+static void user_refill_reqs_available(struct kioctx *ctx)
+{
+	struct aio_ring *ring;
+	unsigned long flags;
+	unsigned head;
+
+	spin_lock_irqsave(&ctx->completion_lock, flags);
+	if (ctx->completed_events) {
+		ring = kmap_atomic(ctx->ring_pages[0]);
+		head = ring->head;
+		kunmap_atomic(ring);
+		refill_reqs_available(ctx, head, ctx->tail);
+	}
+	spin_unlock_irqrestore(&ctx->completion_lock, flags);
+}
+
+static bool get_reqs_available(struct kioctx *ctx)
+{
+	if (atomic_dec_if_positive(&ctx->reqs_available) >= 0)
+		return true;
+
+	user_refill_reqs_available(ctx);
+	return atomic_dec_if_positive(&ctx->reqs_available) >= 0;
+}
+
+static void put_reqs_available(struct kioctx *ctx)
+{
+	atomic_inc(&ctx->reqs_available);
+}
+
 /* aio_get_req
  *	Allocate a slot for an aio request.  Increments the ki_users count
  * of the kioctx so that the kioctx stays around until all requests are
@@ -517,11 +562,10 @@ static inline struct kiocb *aio_get_req(struct kioctx *ctx)
 {
 	struct kiocb *req;
 
-	if (atomic_read(&ctx->reqs_active) >= ctx->nr_events)
+	if (!get_reqs_available(ctx))
 		return NULL;
 
-	if (atomic_inc_return(&ctx->reqs_active) > ctx->nr_events - 1)
-		goto out_put;
+	atomic_inc(&ctx->reqs_active);
 
 	req = kmem_cache_alloc(kiocb_cachep, GFP_KERNEL|__GFP_ZERO);
 	if (unlikely(!req))
@@ -533,6 +577,7 @@ static inline struct kiocb *aio_get_req(struct kioctx *ctx)
 	return req;
 out_put:
 	atomic_dec(&ctx->reqs_active);
+	put_reqs_available(ctx);
 	return NULL;
 }
 
@@ -584,7 +629,7 @@ void aio_complete(struct kiocb *iocb, long res, long res2)
 	struct aio_ring	*ring;
 	struct io_event	*ev_page, *event;
 	unsigned long	flags;
-	unsigned tail, pos;
+	unsigned head, tail, pos;
 
 	/*
 	 * Special case handling for sync iocbs:
@@ -621,7 +666,7 @@ void aio_complete(struct kiocb *iocb, long res, long res2)
 	 */
 	if (unlikely(xchg(&iocb->ki_cancel,
 			  KIOCB_CANCELLED) == KIOCB_CANCELLED)) {
-		atomic_dec(&ctx->reqs_active);
+		put_reqs_available(ctx);
 		/* Still need the wake_up in case free_ioctx is waiting */
 		goto put_rq;
 	}
@@ -662,9 +707,13 @@ void aio_complete(struct kiocb *iocb, long res, long res2)
 	ctx->tail = tail;
 
 	ring = kmap_atomic(ctx->ring_pages[0]);
+	head = ring->head;
 	ring->tail = tail;
 	kunmap_atomic(ring);
 	flush_dcache_page(ctx->ring_pages[0]);
+
+	ctx->completed_events++;
+	refill_reqs_available(ctx, head, tail);
 
 	spin_unlock_irqrestore(&ctx->completion_lock, flags);
 
@@ -1150,6 +1199,7 @@ static int io_submit_one(struct kioctx *ctx, struct iocb __user *user_iocb,
 	return 0;
 out_put_req:
 	atomic_dec(&ctx->reqs_active);
+	put_reqs_available(ctx);
 	aio_put_req(req);	/* drop extra ref to req */
 	aio_put_req(req);	/* drop i/o ref to req */
 	return ret;
