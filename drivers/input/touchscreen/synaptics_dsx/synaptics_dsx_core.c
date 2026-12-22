@@ -3941,15 +3941,19 @@ static int fb_notifier_callback(struct notifier_block *self,
 		container_of(self, struct synaptics_rmi4_data, fb_notif);
 
 	if (evdata && evdata->data && rmi4_data) {
-		if (event == FB_EARLY_EVENT_BLANK)
+		blank = evdata->data;
+		if (event == FB_EARLY_EVENT_BLANK) {
 			synaptics_secure_touch_stop(rmi4_data, 0);
-		else if (event == FB_EVENT_BLANK) {
-			blank = evdata->data;
-			if (*blank == FB_BLANK_UNBLANK)
+			if (*blank == FB_BLANK_POWERDOWN)
+				synaptics_rmi4_suspend(
+					&(rmi4_data->input_dev->dev));
+		} else if (event == FB_R_EARLY_EVENT_BLANK) {
+			if (*blank == FB_BLANK_POWERDOWN)
 				synaptics_rmi4_resume(
 					&(rmi4_data->input_dev->dev));
-			else if (*blank == FB_BLANK_POWERDOWN)
-				synaptics_rmi4_suspend(
+		} else if (event == FB_EVENT_BLANK) {
+			if (*blank == FB_BLANK_UNBLANK)
+				synaptics_rmi4_resume(
 					&(rmi4_data->input_dev->dev));
 		}
 	}
