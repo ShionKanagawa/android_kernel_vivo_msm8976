@@ -34,6 +34,7 @@
 #include <linux/power_supply.h>
 #include <linux/idr.h>
 #include <linux/i2c.h>
+#include <linux/pm.h>
 #include <linux/slab.h>
 #include <asm/unaligned.h>
 
@@ -115,6 +116,13 @@ struct bq27x00_device_info {
 	struct bq27x00_access_methods bus;
 
 	struct mutex lock;
+	bool suspended;
+	int cached_voltage_uv;
+	bool has_cached_voltage;
+	int cached_current_ua;
+	bool has_cached_current;
+	int cached_charge_now;
+	bool has_cached_charge_now;
 };
 
 static enum power_supply_property bq27x00_battery_props[] = {
@@ -410,11 +418,15 @@ static int bq27x00_battery_read_health(struct bq27x00_device_info *di)
 	return -1;
 }
 
-static void bq27x00_update(struct bq27x00_device_info *di)
+static bool bq27x00_update_locked(struct bq27x00_device_info *di)
 {
 	struct bq27x00_reg_cache cache = {0, };
 	bool is_bq27500 = di->chip == BQ27500;
 	bool is_bq27425 = di->chip == BQ27425;
+	bool changed = false;
+
+	if (di->suspended)
+		return false;
 
 	cache.flags = bq27x00_read(di, BQ27x00_REG_FLAGS, !is_bq27500);
 	if (cache.flags >= 0) {
@@ -458,24 +470,32 @@ static void bq27x00_update(struct bq27x00_device_info *di)
 
 	if (memcmp(&di->cache, &cache, sizeof(cache)) != 0) {
 		di->cache = cache;
-		power_supply_changed(&di->bat);
+		changed = true;
 	}
 
 	di->last_update = jiffies;
+	return changed;
 }
 
 static void bq27x00_battery_poll(struct work_struct *work)
 {
 	struct bq27x00_device_info *di =
 		container_of(work, struct bq27x00_device_info, work.work);
+	bool changed = false;
 
-	bq27x00_update(di);
-
-	if (poll_interval > 0) {
-		/* The timer does not have to be accurate. */
-		set_timer_slack(&di->work.timer, poll_interval * HZ / 4);
-		schedule_delayed_work(&di->work, poll_interval * HZ);
+	mutex_lock(&di->lock);
+	if (!di->suspended) {
+		changed = bq27x00_update_locked(di);
+		if (poll_interval > 0) {
+			/* The timer does not have to be accurate. */
+			set_timer_slack(&di->work.timer, poll_interval * HZ / 4);
+			schedule_delayed_work(&di->work, poll_interval * HZ);
+		}
 	}
+	mutex_unlock(&di->lock);
+
+	if (changed)
+		power_supply_changed(&di->bat);
 }
 
 /*
@@ -488,6 +508,13 @@ static int bq27x00_battery_current(struct bq27x00_device_info *di,
 {
 	int curr;
 	int flags;
+
+	if (di->suspended) {
+		if (!di->has_cached_current)
+			return -EBUSY;
+		val->intval = di->cached_current_ua;
+		return 0;
+	}
 
 	curr = bq27x00_read(di, BQ27x00_REG_AI, false);
 	if (curr < 0) {
@@ -507,6 +534,9 @@ static int bq27x00_battery_current(struct bq27x00_device_info *di,
 
 		val->intval = curr * 3570 / BQ27000_RS;
 	}
+
+	di->cached_current_ua = val->intval;
+	di->has_cached_current = true;
 
 	return 0;
 }
@@ -578,6 +608,13 @@ static int bq27x00_battery_voltage(struct bq27x00_device_info *di,
 {
 	int volt;
 
+	if (di->suspended) {
+		if (!di->has_cached_voltage)
+			return -EBUSY;
+		val->intval = di->cached_voltage_uv;
+		return 0;
+	}
+
 	volt = bq27x00_read(di, BQ27x00_REG_VOLT, false);
 	if (volt < 0) {
 		dev_err(di->dev, "error reading voltage\n");
@@ -585,6 +622,8 @@ static int bq27x00_battery_voltage(struct bq27x00_device_info *di,
 	}
 
 	val->intval = volt * 1000;
+	di->cached_voltage_uv = val->intval;
+	di->has_cached_voltage = true;
 
 	return 0;
 }
@@ -608,17 +647,29 @@ static int bq27x00_battery_get_property(struct power_supply *psy,
 					union power_supply_propval *val)
 {
 	int ret = 0;
+	bool changed = false;
 	struct bq27x00_device_info *di = to_bq27x00_device_info(psy);
 
-	mutex_lock(&di->lock);
-	if (time_is_before_jiffies(di->last_update + 5 * HZ)) {
-		cancel_delayed_work_sync(&di->work);
-		bq27x00_battery_poll(&di->work.work);
+	if (psp == POWER_SUPPLY_PROP_BATTERY_TYPE) {
+		val->strval = di->battery_type ?: "Unknown Battery";
+		return 0;
 	}
-	mutex_unlock(&di->lock);
 
-	if (psp != POWER_SUPPLY_PROP_PRESENT && di->cache.flags < 0)
+	mutex_lock(&di->lock);
+	if (!di->suspended && time_is_before_jiffies(di->last_update + 5 * HZ)) {
+		changed = bq27x00_update_locked(di);
+		if (poll_interval > 0) {
+			set_timer_slack(&di->work.timer, poll_interval * HZ / 4);
+			mod_delayed_work(system_wq, &di->work, poll_interval * HZ);
+		}
+	}
+
+	if (psp != POWER_SUPPLY_PROP_PRESENT && di->cache.flags < 0) {
+		mutex_unlock(&di->lock);
+		if (changed)
+			power_supply_changed(&di->bat);
 		return -ENODEV;
+	}
 
 	switch (psp) {
 	case POWER_SUPPLY_PROP_STATUS:
@@ -657,7 +708,18 @@ static int bq27x00_battery_get_property(struct power_supply *psy,
 		val->intval = POWER_SUPPLY_TECHNOLOGY_LION;
 		break;
 	case POWER_SUPPLY_PROP_CHARGE_NOW:
-		ret = bq27x00_simple_value(bq27x00_battery_read_nac(di), val);
+		if (di->suspended) {
+			ret = di->has_cached_charge_now
+				? bq27x00_simple_value(di->cached_charge_now, val)
+				: -EBUSY;
+		} else {
+			int nac = bq27x00_battery_read_nac(di);
+			if (nac >= 0) {
+				di->cached_charge_now = nac;
+				di->has_cached_charge_now = true;
+			}
+			ret = bq27x00_simple_value(nac, val);
+		}
 		break;
 	case POWER_SUPPLY_PROP_CHARGE_FULL:
 		ret = bq27x00_simple_value(di->cache.charge_full, val);
@@ -677,12 +739,14 @@ static int bq27x00_battery_get_property(struct power_supply *psy,
 	case POWER_SUPPLY_PROP_HEALTH:
 		ret = bq27x00_simple_value(di->cache.health, val);
 		break;
-	case POWER_SUPPLY_PROP_BATTERY_TYPE:
-		val->strval = di->battery_type ?: "Unknown Battery";
-		break;
 	default:
-		return -EINVAL;
+		ret = -EINVAL;
+		break;
 	}
+	mutex_unlock(&di->lock);
+
+	if (changed)
+		power_supply_changed(&di->bat);
 
 	return ret;
 }
@@ -691,8 +755,10 @@ static void bq27x00_external_power_changed(struct power_supply *psy)
 {
 	struct bq27x00_device_info *di = to_bq27x00_device_info(psy);
 
-	cancel_delayed_work_sync(&di->work);
-	schedule_delayed_work(&di->work, 0);
+	mutex_lock(&di->lock);
+	if (!di->suspended)
+		mod_delayed_work(system_wq, &di->work, 0);
+	mutex_unlock(&di->lock);
 }
 
 static int bq27x00_powersupply_init(struct bq27x00_device_info *di)
@@ -722,7 +788,15 @@ static int bq27x00_powersupply_init(struct bq27x00_device_info *di)
 
 	dev_info(di->dev, "support ver. %s enabled\n", DRIVER_VERSION);
 
-	bq27x00_update(di);
+	{
+		bool changed;
+
+		mutex_lock(&di->lock);
+		changed = bq27x00_update_locked(di);
+		mutex_unlock(&di->lock);
+		if (changed)
+			power_supply_changed(&di->bat);
+	}
 
 	return 0;
 }
@@ -735,6 +809,10 @@ static void bq27x00_powersupply_unregister(struct bq27x00_device_info *di)
 	 * Make sure that bq27x00_battery_poll will not call
 	 * schedule_delayed_work again after unregister (which cause OOPS).
 	 */
+	mutex_lock(&di->lock);
+	di->suspended = true;
+	mutex_unlock(&di->lock);
+
 	poll_interval = 0;
 
 	cancel_delayed_work_sync(&di->work);
@@ -884,9 +962,48 @@ static const struct i2c_device_id bq27x00_id[] = {
 };
 MODULE_DEVICE_TABLE(i2c, bq27x00_id);
 
+#ifdef CONFIG_PM_SLEEP
+static int bq27x00_suspend(struct device *dev)
+{
+	struct i2c_client *client = to_i2c_client(dev);
+	struct bq27x00_device_info *di = i2c_get_clientdata(client);
+
+	if (!di)
+		return 0;
+
+	mutex_lock(&di->lock);
+	di->suspended = true;
+	mutex_unlock(&di->lock);
+
+	cancel_delayed_work_sync(&di->work);
+	return 0;
+}
+
+static int bq27x00_resume(struct device *dev)
+{
+	struct i2c_client *client = to_i2c_client(dev);
+	struct bq27x00_device_info *di = i2c_get_clientdata(client);
+
+	if (!di)
+		return 0;
+
+	mutex_lock(&di->lock);
+	di->suspended = false;
+	mod_delayed_work(system_wq, &di->work, 0);
+	mutex_unlock(&di->lock);
+	return 0;
+}
+
+static SIMPLE_DEV_PM_OPS(bq27x00_pm_ops, bq27x00_suspend, bq27x00_resume);
+#define BQ27X00_PM_OPS (&bq27x00_pm_ops)
+#else
+#define BQ27X00_PM_OPS NULL
+#endif /* CONFIG_PM_SLEEP */
+
 static struct i2c_driver bq27x00_battery_driver = {
 	.driver = {
 		.name = "bq27x00-battery",
+		.pm = BQ27X00_PM_OPS,
 	},
 	.probe = bq27x00_battery_probe,
 	.remove = bq27x00_battery_remove,
