@@ -3513,7 +3513,7 @@ static int smbchg_config_chg_battery_type(struct smbchg_chip *chip)
 
 	rc = chip->bms_psy->get_property(chip->bms_psy,
 			POWER_SUPPLY_PROP_BATTERY_TYPE, &prop);
-	if (rc) {
+	if (rc || !prop.strval) {
 		pr_smb(PR_STATUS, "Unable to read battery-type rc=%d\n", rc);
 		return 0;
 	}
@@ -3621,8 +3621,12 @@ static void check_battery_type(struct smbchg_chip *chip)
 		chip->bms_psy =
 			power_supply_get_by_name((char *)chip->bms_psy_name);
 	if (chip->bms_psy) {
-		chip->bms_psy->get_property(chip->bms_psy,
+		int rc = chip->bms_psy->get_property(chip->bms_psy,
 				POWER_SUPPLY_PROP_BATTERY_TYPE, &prop);
+		if (rc || !prop.strval) {
+			pr_smb(PR_STATUS, "Unable to read battery-type rc=%d\n", rc);
+			return;
+		}
 		en = (strcmp(prop.strval, UNKNOWN_BATT_TYPE) != 0
 				|| chip->charge_unknown_battery)
 			&& (strcmp(prop.strval, LOADING_BATT_TYPE) != 0);
