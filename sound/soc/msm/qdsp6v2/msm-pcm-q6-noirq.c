@@ -36,6 +36,7 @@
 
 #include "msm-pcm-q6-v2.h"
 #include "msm-pcm-routing-v2.h"
+#include "msm-mixer-array.h"
 
 #define PCM_MASTER_VOL_MAX_STEPS	0x2000
 static const DECLARE_TLV_DB_LINEAR(msm_pcm_vol_gain, 0,
@@ -609,10 +610,21 @@ static int msm_pcm_add_volume_control(struct snd_soc_pcm_runtime *rtd)
 	return 0;
 }
 
+static void msm_pcm_noirq_parse_chmap(struct snd_ctl_elem_value *ucontrol,
+				      char *channel_map)
+{
+	u32 args[PCM_FORMAT_MAX_NUM_CHANNEL];
+	int i;
+
+	msm_mixer_parse_u32_args(ucontrol, PCM_FORMAT_MAX_NUM_CHANNEL,
+				 0xffff, args);
+	for (i = 0; i < PCM_FORMAT_MAX_NUM_CHANNEL; i++)
+		channel_map[i] = (char)args[i];
+}
+
 static int msm_pcm_chmap_ctl_put(struct snd_kcontrol *kcontrol,
 				struct snd_ctl_elem_value *ucontrol)
 {
-	int i;
 	struct snd_pcm_chmap *info = snd_kcontrol_chip(kcontrol);
 	unsigned int idx = snd_ctl_get_ioffidx(kcontrol, &ucontrol->id);
 	struct snd_pcm_substream *substream;
@@ -628,9 +640,7 @@ static int msm_pcm_chmap_ctl_put(struct snd_kcontrol *kcontrol,
 	prtd = substream->runtime->private_data;
 	if (prtd) {
 		prtd->set_channel_map = true;
-			for (i = 0; i < PCM_FORMAT_MAX_NUM_CHANNEL; i++)
-				prtd->channel_map[i] =
-				(char)(ucontrol->value.integer.value[i]);
+		msm_pcm_noirq_parse_chmap(ucontrol, prtd->channel_map);
 	}
 	return 0;
 }

@@ -3883,26 +3883,31 @@ static uint32_t wcd_get_impedance_value(uint32_t imped)
 	return wcd_imped_val[i];
 }
 
+static u32 hp_gain_imped_ref = 38;
+static u32 hp_imped_adjust_ref;
+
 void wcd_imped_config(struct snd_soc_codec *codec,
 			uint32_t imped, bool set_gain)
 {
+	uint32_t adj_imped = imped;
 	uint32_t value;
 	int codec_version;
 	struct msm8x16_wcd_priv *msm8x16_wcd =
 				snd_soc_codec_get_drvdata(codec);
 
-	value = wcd_get_impedance_value(imped);
+	if (hp_imped_adjust_ref && adj_imped > 16 &&
+	    adj_imped > hp_imped_adjust_ref)
+		adj_imped -= hp_imped_adjust_ref;
+	value = wcd_get_impedance_value(adj_imped);
 
 	if (value < wcd_imped_val[0]) {
 		pr_debug("%s, detected impedance is less than 4 Ohm\n",
 			 __func__);
 		return;
 	}
-	if (value >= wcd_imped_val[ARRAY_SIZE(wcd_imped_val) - 1]) {
-		pr_err("%s, invalid imped, greater than 48 Ohm\n = %d\n",
-			__func__, value);
-		return;
-	}
+	if (value >= wcd_imped_val[ARRAY_SIZE(wcd_imped_val) - 1])
+		pr_debug("%s, high imped >= 48 Ohm = %d (raw=%u adj=%u)\n",
+			 __func__, value, imped, adj_imped);
 
 	codec_version = get_codec_version(msm8x16_wcd);
 
@@ -3914,12 +3919,12 @@ void wcd_imped_config(struct snd_soc_codec *codec,
 			break;
 		case CONGA:
 			/*
-			 * For 32Ohm load and higher loads, Set 0x19E
-			 * bit 5 to 1 (POS_6_DB_DI). For loads lower
-			 * than 32Ohm (such as 16Ohm load), Set 0x19E
-			 * bit 5 to 0 (POS_1P5_DB_DI)
+			 * For loads at or above hp_gain_imped_ref (38 Ohm on
+			 * PD1619), Set 0x19E bit 5 to 1 (POS_6_DB_DI). For
+			 * lower impedance loads, Set 0x19E bit 5 to 0
+			 * (POS_1P5_DB_DI).
 			 */
-			if (value >= 32)
+			if (value >= hp_gain_imped_ref)
 				snd_soc_update_bits(codec,
 					MSM8X16_WCD_A_ANALOG_RX_EAR_CTL,
 					0x20, 0x20);
@@ -3930,7 +3935,7 @@ void wcd_imped_config(struct snd_soc_codec *codec,
 			break;
 		case CAJON:
 		case CAJON_2_0:
-			if (value >= 13) {
+			if (value >= hp_gain_imped_ref) {
 				snd_soc_update_bits(codec,
 					MSM8X16_WCD_A_ANALOG_RX_EAR_CTL,
 					0x20, 0x20);
@@ -3947,6 +3952,12 @@ void wcd_imped_config(struct snd_soc_codec *codec,
 			}
 			break;
 		}
+		dev_info(codec->dev,
+			 "%s: imped=%u adj=%u quantized=%u ref=%u codec_ver=%d gain=%s\n",
+			 __func__, imped, adj_imped, value, hp_gain_imped_ref,
+			 codec_version,
+			 (value >= hp_gain_imped_ref) ?
+			 "POS_6_DB" : "POS_1P5_DB");
 	} else {
 		snd_soc_update_bits(codec,
 			MSM8X16_WCD_A_ANALOG_RX_EAR_CTL,
@@ -5490,6 +5501,25 @@ static int msm8x16_wcd_codec_probe(struct snd_soc_codec *codec)
 
 	wcd_mbhc_init(&msm8x16_wcd_priv->mbhc, codec, &mbhc_cb, &intr_ids,
 		      wcd_mbhc_registers, true);
+
+	if (codec->card && codec->card->dev && codec->card->dev->of_node) {
+		of_property_read_u32(codec->card->dev->of_node,
+				     "vivo,hp-gain-imped-ref",
+				     &hp_gain_imped_ref);
+		of_property_read_u32(codec->card->dev->of_node,
+				     "vivo,mbhc-imped-adjust-ref",
+				     &hp_imped_adjust_ref);
+	} else if (codec->dev && codec->dev->of_node) {
+		of_property_read_u32(codec->dev->of_node,
+				     "vivo,hp-gain-imped-ref",
+				     &hp_gain_imped_ref);
+		of_property_read_u32(codec->dev->of_node,
+				     "vivo,mbhc-imped-adjust-ref",
+				     &hp_imped_adjust_ref);
+	}
+	dev_info(codec->dev,
+		 "%s: vivo,hp-gain-imped-ref = %u vivo,mbhc-imped-adjust-ref = %u\n",
+		 __func__, hp_gain_imped_ref, hp_imped_adjust_ref);
 
 	msm8x16_wcd_priv->mclk_enabled = false;
 	msm8x16_wcd_priv->clock_active = false;

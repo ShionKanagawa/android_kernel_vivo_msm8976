@@ -38,6 +38,7 @@
 
 #include "msm-pcm-routing-v2.h"
 #include "msm-pcm-routing-devdep.h"
+#include "msm-mixer-array.h"
 #include "msm-qti-pp-config.h"
 #include "msm-dts-srs-tm-config.h"
 #include "msm-dolby-dap-config.h"
@@ -4132,11 +4133,18 @@ static int msm_routing_get_app_type_cfg_control(struct snd_kcontrol *kcontrol,
 static int msm_routing_put_app_type_cfg_control(struct snd_kcontrol *kcontrol,
 					  struct snd_ctl_elem_value *ucontrol)
 {
-	int i = 0, j;
-	int num_app_types = ucontrol->value.integer.value[i++];
+	u32 args[1 + MAX_APP_TYPES * 3];
+	u32 num_app_types;
+	int j;
 
 	pr_debug("%s\n", __func__);
 
+	/*
+	 * On little-endian arm64, the low 32 bits of value[0] hold the first
+	 * argument in both native and packed layouts; 1 + 3 * 16 (49) fits
+	 * inside the 128-slot snd_ctl_elem_value array.
+	 */
+	num_app_types = (u32)ucontrol->value.integer.value[0];
 	memset(app_type_cfg, 0, MAX_APP_TYPES*
 				sizeof(struct msm_pcm_routing_app_type_data));
 	if (num_app_types > MAX_APP_TYPES) {
@@ -4144,13 +4152,12 @@ static int msm_routing_put_app_type_cfg_control(struct snd_kcontrol *kcontrol,
 			__func__);
 		return -EINVAL;
 	}
-	for (j = 0; j < num_app_types; j++) {
-		app_type_cfg[j].app_type =
-				ucontrol->value.integer.value[i++];
-		app_type_cfg[j].sample_rate =
-				ucontrol->value.integer.value[i++];
-		app_type_cfg[j].bit_width =
-				ucontrol->value.integer.value[i++];
+	msm_mixer_parse_u32_args(ucontrol, 1 + 3 * (int)num_app_types,
+				 0xffffffffUL, args);
+	for (j = 0; j < (int)num_app_types; j++) {
+		app_type_cfg[j].app_type = (int)args[1 + 3 * j];
+		app_type_cfg[j].sample_rate = args[2 + 3 * j];
+		app_type_cfg[j].bit_width = (int)args[3 + 3 * j];
 	}
 
 	return 0;
@@ -6515,12 +6522,15 @@ static int msm_routing_send_device_pp_params(int port_id, int copp_idx)
 static int msm_routing_put_device_pp_params_mixer(struct snd_kcontrol *kcontrol,
 					struct snd_ctl_elem_value *ucontrol)
 {
-	int pp_id = ucontrol->value.integer.value[0];
+	u32 args[2];
+	int pp_id;
 	int port_id = 0;
 	int index, be_idx, i, topo_id, idx;
 	bool mute;
 	int latency;
 
+	msm_mixer_parse_u32_args(ucontrol, 2, 0xffffffffUL, args);
+	pp_id = (int)args[0];
 	pr_debug("%s: pp_id: 0x%x\n", __func__, pp_id);
 
 	for (be_idx = 0; be_idx < MSM_BACKEND_DAI_MAX; be_idx++) {
@@ -6562,7 +6572,7 @@ static int msm_routing_put_device_pp_params_mixer(struct snd_kcontrol *kcontrol,
 		switch (pp_id) {
 		case ADM_PP_PARAM_MUTE_ID:
 			pr_debug("%s: ADM_PP_PARAM_MUTE\n", __func__);
-			mute = ucontrol->value.integer.value[1] ? true : false;
+			mute = args[1] ? true : false;
 			msm_bedais_pp_params[index].mute_on = mute;
 			set_bit(ADM_PP_PARAM_MUTE_BIT,
 				&msm_bedais_pp_params[index].pp_params_config);
@@ -6574,12 +6584,11 @@ static int msm_routing_put_device_pp_params_mixer(struct snd_kcontrol *kcontrol,
 			break;
 		case ADM_PP_PARAM_LATENCY_ID:
 			pr_debug("%s: ADM_PP_PARAM_LATENCY\n", __func__);
-			msm_bedais_pp_params[index].latency =
-				ucontrol->value.integer.value[1];
+			msm_bedais_pp_params[index].latency = (int)args[1];
 			set_bit(ADM_PP_PARAM_LATENCY_BIT,
 				&msm_bedais_pp_params[index].pp_params_config);
 			latency = msm_bedais_pp_params[index].latency =
-				ucontrol->value.integer.value[1];
+				(int)args[1];
 			if ((msm_bedais[be_idx].active) &&
 				(msm_bedais[be_idx].compr_passthr_mode !=
 				LEGACY_PCM))

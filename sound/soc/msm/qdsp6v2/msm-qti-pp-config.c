@@ -24,6 +24,7 @@
 
 #include "msm-qti-pp-config.h"
 #include "msm-pcm-routing-v2.h"
+#include "msm-mixer-array.h"
 
 /* EQUALIZER */
 /* Equal to Frontend after last of the MULTIMEDIA SESSIONS */
@@ -219,21 +220,18 @@ static int msm_qti_pp_put_eq_band_audio_mixer(struct snd_kcontrol *kcontrol,
 					kcontrol->private_value)->reg;
 	int band_idx = ((struct soc_multi_mixer_control *)
 					kcontrol->private_value)->shift;
+	u32 args[5];
 
 	if ((eq_idx < 0) || (eq_idx >= MAX_EQ_SESSIONS) ||
 	    (band_idx < EQ_BAND1) || (band_idx >= EQ_BAND_MAX))
 		return -EINVAL;
 
-	eq_data[eq_idx].eq_bands[band_idx].band_idx =
-					ucontrol->value.integer.value[0];
-	eq_data[eq_idx].eq_bands[band_idx].filter_type =
-					ucontrol->value.integer.value[1];
-	eq_data[eq_idx].eq_bands[band_idx].center_freq_hz =
-					ucontrol->value.integer.value[2];
-	eq_data[eq_idx].eq_bands[band_idx].filter_gain =
-					ucontrol->value.integer.value[3];
-	eq_data[eq_idx].eq_bands[band_idx].q_factor =
-					ucontrol->value.integer.value[4];
+	msm_mixer_parse_u32_args(ucontrol, 5, 0xffffffffUL, args);
+	eq_data[eq_idx].eq_bands[band_idx].band_idx = (int)args[0];
+	eq_data[eq_idx].eq_bands[band_idx].filter_type = (int)args[1];
+	eq_data[eq_idx].eq_bands[band_idx].center_freq_hz = (int)args[2];
+	eq_data[eq_idx].eq_bands[band_idx].filter_gain = (int)args[3];
+	eq_data[eq_idx].eq_bands[band_idx].q_factor = (int)args[4];
 	return 0;
 }
 
@@ -481,6 +479,18 @@ static int msm_qti_pp_set_auxpcm_lb_vol_mixer(struct snd_kcontrol *kcontrol,
 	return 0;
 }
 
+static void msm_qti_pp_parse_chmap(struct snd_ctl_elem_value *ucontrol,
+				   char *channel_map)
+{
+	u32 args[PCM_FORMAT_MAX_NUM_CHANNEL];
+	int i;
+
+	msm_mixer_parse_u32_args(ucontrol, PCM_FORMAT_MAX_NUM_CHANNEL,
+				 0xffff, args);
+	for (i = 0; i < PCM_FORMAT_MAX_NUM_CHANNEL; i++)
+		channel_map[i] = (char)args[i];
+}
+
 static int msm_qti_pp_get_channel_map_mixer(struct snd_kcontrol *kcontrol,
 					    struct snd_ctl_elem_value *ucontrol)
 {
@@ -497,10 +507,8 @@ static int msm_qti_pp_put_channel_map_mixer(struct snd_kcontrol *kcontrol,
 					    struct snd_ctl_elem_value *ucontrol)
 {
 	char channel_map[PCM_FORMAT_MAX_NUM_CHANNEL];
-	int i;
 
-	for (i = 0; i < PCM_FORMAT_MAX_NUM_CHANNEL; i++)
-		channel_map[i] = (char)(ucontrol->value.integer.value[i]);
+	msm_qti_pp_parse_chmap(ucontrol, channel_map);
 	adm_set_multi_ch_map(channel_map, ADM_PATH_PLAYBACK);
 
 	return 0;
@@ -642,9 +650,14 @@ static int msm_qti_pp_asphere_get(struct snd_kcontrol *kcontrol,
 static int msm_qti_pp_asphere_set(struct snd_kcontrol *kcontrol,
 			struct snd_ctl_elem_value *ucontrol)
 {
-	int32_t enable = ucontrol->value.integer.value[0];
-	int32_t strength = ucontrol->value.integer.value[1];
+	u32 args[2];
+	int32_t enable;
+	int32_t strength;
 	int i;
+
+	msm_mixer_parse_u32_args(ucontrol, 2, 0xffffffffUL, args);
+	enable = (int32_t)args[0];
+	strength = (int32_t)args[1];
 
 	pr_debug("%s, enable %u, strength %u\n", __func__, enable, strength);
 

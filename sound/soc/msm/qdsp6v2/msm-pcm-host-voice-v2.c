@@ -27,6 +27,7 @@
 #include <asm/dma.h>
 #include <linux/msm_audio_ion.h>
 #include "q6voice.h"
+#include "msm-mixer-array.h"
 
 #define HPCM_MAX_Q_LEN 2
 #define HPCM_MIN_VOC_PKT_SIZE 320
@@ -760,12 +761,17 @@ void hpcm_notify_evt_processing(uint8_t *data, char *session,
 static int msm_hpcm_configure_voice_put(struct snd_kcontrol *kcontrol,
 					struct snd_ctl_elem_value *ucontrol)
 {
-
-	int tap_point = ucontrol->value.integer.value[0];
-	uint16_t direction = ucontrol->value.integer.value[1];
-	uint16_t sample_rate = ucontrol->value.integer.value[2];
+	u32 args[3];
+	int tap_point;
+	uint16_t direction;
+	uint16_t sample_rate;
 	struct tappnt_mxr_data *tmd = NULL;
 	int ret = 0;
+
+	msm_mixer_parse_u32_args(ucontrol, 3, 0xffffffffUL, args);
+	tap_point = (int)args[0];
+	direction = (uint16_t)args[1];
+	sample_rate = (uint16_t)args[2];
 
 	mutex_lock(&hpcm_drv.lock);
 	pr_debug("%s: tap_point = %d direction = %d sample_rate = %d\n",
@@ -796,12 +802,17 @@ done:
 static int msm_hpcm_configure_volte_put(struct snd_kcontrol *kcontrol,
 					struct snd_ctl_elem_value *ucontrol)
 {
-
-	int tap_point = ucontrol->value.integer.value[0];
-	uint16_t direction = ucontrol->value.integer.value[1];
-	uint16_t sample_rate = ucontrol->value.integer.value[2];
+	u32 args[3];
+	int tap_point;
+	uint16_t direction;
+	uint16_t sample_rate;
 	struct tappnt_mxr_data *tmd = NULL;
 	int ret = 0;
+
+	msm_mixer_parse_u32_args(ucontrol, 3, 0xffffffffUL, args);
+	tap_point = (int)args[0];
+	direction = (uint16_t)args[1];
+	sample_rate = (uint16_t)args[2];
 
 	mutex_lock(&hpcm_drv.lock);
 	pr_debug("%s: tap_point=%d direction=%d sample_rate=%d\n",

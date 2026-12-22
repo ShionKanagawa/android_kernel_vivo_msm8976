@@ -19,6 +19,7 @@
 #include <sound/q6core.h>
 
 #include "msm-dolby-dap-config.h"
+#include "msm-mixer-array.h"
 
 #ifndef DOLBY_PARAM_VCNB_MAX_LENGTH
 #define DOLBY_PARAM_VCNB_MAX_LENGTH 40
@@ -684,10 +685,14 @@ int msm_dolby_dap_param_to_set_control_put(struct snd_kcontrol *kcontrol,
 {
 	int rc = 0, port_id, copp_idx;
 	uint32_t idx, j, current_offset;
-	uint32_t device = ucontrol->value.integer.value[0];
-	uint32_t param_id = ucontrol->value.integer.value[1];
-	uint32_t offset = ucontrol->value.integer.value[2];
-	uint32_t length = ucontrol->value.integer.value[3];
+	uint32_t device, param_id, offset, length;
+	u32 args[128];
+
+	msm_mixer_parse_u32_args(ucontrol, 128, 0xffffffffUL, args);
+	device = args[0];
+	param_id = args[1];
+	offset = args[2];
+	length = args[3];
 
 	dolby_dap_params_states.port_ids_dolby_can_be_enabled =
 				msm_dolby_dap_map_device_to_port_id(device);
@@ -737,24 +742,21 @@ int msm_dolby_dap_param_to_set_control_put(struct snd_kcontrol *kcontrol,
 		}
 		break;
 		case DOLBY_USE_CACHE_IDX: {
-			pr_debug("%s: USE CACHE recvd val: %ld\n", __func__,
-				ucontrol->value.integer.value[4]);
-			dolby_dap_params_states.use_cache =
-				ucontrol->value.integer.value[4];
+			pr_debug("%s: USE CACHE recvd val: %u\n", __func__,
+				args[4]);
+			dolby_dap_params_states.use_cache = args[4];
 		}
 		break;
 		case DOLBY_AUTO_ENDP_IDX: {
-			pr_debug("%s: AUTO_ENDP recvd val: %ld\n", __func__,
-				ucontrol->value.integer.value[4]);
-			dolby_dap_params_states.auto_endp =
-				ucontrol->value.integer.value[4];
+			pr_debug("%s: AUTO_ENDP recvd val: %u\n", __func__,
+				args[4]);
+			dolby_dap_params_states.auto_endp = args[4];
 		}
 		break;
 		case DOLBY_AUTO_ENDDEP_IDX: {
-			pr_debug("%s: USE_ENDDEP_PARAMS recvd val: %ld\n",
-				__func__, ucontrol->value.integer.value[4]);
-			dolby_dap_params_states.enddep_params =
-				ucontrol->value.integer.value[4];
+			pr_debug("%s: USE_ENDDEP_PARAMS recvd val: %u\n",
+				__func__, args[4]);
+			dolby_dap_params_states.enddep_params = args[4];
 		}
 		break;
 		default: {
@@ -766,10 +768,11 @@ int msm_dolby_dap_param_to_set_control_put(struct snd_kcontrol *kcontrol,
 				__func__, offset, idx);
 				return -EINVAL;
 			}
-			if ((0 == length) || (current_offset + length - 1
-				< current_offset) || (current_offset + length
+			if ((0 == length) || (length > 128 - 4) ||
+			    (current_offset + length - 1 < current_offset) ||
+			    (current_offset + length
 				> TOTAL_LENGTH_DOLBY_PARAM)) {
-				pr_err("%s: invalid length %d at idx %d\n",
+				pr_err("%s: invalid length %u at idx %u\n",
 				__func__, length, idx);
 				return -EINVAL;
 			}
@@ -779,10 +782,8 @@ int msm_dolby_dap_param_to_set_control_put(struct snd_kcontrol *kcontrol,
 			for (j = 0; j < length; j++) {
 				dolby_dap_params_value[
 					dolby_dap_params_offset[idx] +
-					offset + j]
-				= ucontrol->value.integer.value[4+j];
-				pr_debug("value[%d]: %ld\n", j,
-					ucontrol->value.integer.value[4+j]);
+					offset + j] = args[4 + j];
+				pr_debug("value[%u]: %u\n", j, args[4 + j]);
 			}
 		}
 	}
@@ -882,7 +883,10 @@ int msm_dolby_dap_param_to_get_control_put(struct snd_kcontrol *kcontrol,
 					   struct snd_ctl_elem_value *ucontrol)
 {
 	int port_id, idx, copp_idx;
-	dolby_dap_params_get.device_id = ucontrol->value.integer.value[0];
+	u32 args[4];
+
+	msm_mixer_parse_u32_args(ucontrol, 4, 0xffffffffUL, args);
+	dolby_dap_params_get.device_id = args[0];
 	port_id = msm_dolby_dap_map_device_to_port_id(
 						dolby_dap_params_get.device_id);
 	for (idx = 0; idx < AFE_MAX_PORTS; idx++) {
@@ -898,9 +902,9 @@ int msm_dolby_dap_param_to_get_control_put(struct snd_kcontrol *kcontrol,
 	if (idx == AFE_MAX_PORTS)
 		port_id = SLIMBUS_0_RX;
 	dolby_dap_params_get.port_id = port_id;
-	dolby_dap_params_get.param_id = ucontrol->value.integer.value[1];
-	dolby_dap_params_get.offset = ucontrol->value.integer.value[2];
-	dolby_dap_params_get.length = ucontrol->value.integer.value[3];
+	dolby_dap_params_get.param_id = args[1];
+	dolby_dap_params_get.offset = args[2];
+	dolby_dap_params_get.length = args[3];
 	pr_debug("%s: param_id=0x%x offset=%d length=%d\n", __func__,
 		dolby_dap_params_get.param_id, dolby_dap_params_get.offset,
 		dolby_dap_params_get.length);
