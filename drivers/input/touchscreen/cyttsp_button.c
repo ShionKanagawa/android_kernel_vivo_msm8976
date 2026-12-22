@@ -15,6 +15,7 @@
 #include <linux/of_gpio.h>
 #include <linux/regulator/consumer.h>
 #include <linux/slab.h>
+#include <linux/workqueue.h>
 
 #define CYTTSP_MAX_KEYS 8
 
@@ -26,6 +27,7 @@ struct cyttsp_button {
 	struct mutex pm_lock;
 #ifdef CONFIG_FB
 	struct notifier_block fb_notif;
+	struct work_struct resume_work;
 #endif
 	u32 keycodes[CYTTSP_MAX_KEYS];
 	u32 key_count;
@@ -227,6 +229,16 @@ static void cyttsp_button_resume_locked(struct cyttsp_button *button)
 }
 
 #ifdef CONFIG_FB
+static void cyttsp_button_resume_work(struct work_struct *work)
+{
+	struct cyttsp_button *button = container_of(work, struct cyttsp_button,
+						    resume_work);
+
+	mutex_lock(&button->pm_lock);
+	cyttsp_button_resume_locked(button);
+	mutex_unlock(&button->pm_lock);
+}
+
 static int cyttsp_button_fb_notifier_callback(struct notifier_block *self,
 		unsigned long event, void *data)
 {
@@ -245,22 +257,17 @@ static int cyttsp_button_fb_notifier_callback(struct notifier_block *self,
 
 	if (event == FB_EARLY_EVENT_BLANK) {
 		if (*blank != FB_BLANK_UNBLANK) {
+			cancel_work_sync(&button->resume_work);
 			mutex_lock(&button->pm_lock);
 			cyttsp_button_suspend_locked(button);
 			mutex_unlock(&button->pm_lock);
 		}
 	} else if (event == FB_R_EARLY_EVENT_BLANK) {
-		if (*blank != FB_BLANK_UNBLANK) {
-			mutex_lock(&button->pm_lock);
-			cyttsp_button_resume_locked(button);
-			mutex_unlock(&button->pm_lock);
-		}
+		if (*blank != FB_BLANK_UNBLANK)
+			schedule_work(&button->resume_work);
 	} else if (event == FB_EVENT_BLANK) {
-		if (*blank == FB_BLANK_UNBLANK) {
-			mutex_lock(&button->pm_lock);
-			cyttsp_button_resume_locked(button);
-			mutex_unlock(&button->pm_lock);
-		}
+		if (*blank == FB_BLANK_UNBLANK)
+			schedule_work(&button->resume_work);
 	}
 
 	return 0;
@@ -339,6 +346,7 @@ static int cyttsp_button_probe(struct i2c_client *client,
 
 	i2c_set_clientdata(client, button);
 #ifdef CONFIG_FB
+	INIT_WORK(&button->resume_work, cyttsp_button_resume_work);
 	button->fb_notif.notifier_call = cyttsp_button_fb_notifier_callback;
 	ret = fb_register_client(&button->fb_notif);
 	if (ret) {
@@ -371,6 +379,7 @@ static int cyttsp_button_remove(struct i2c_client *client)
 
 #ifdef CONFIG_FB
 	fb_unregister_client(&button->fb_notif);
+	cancel_work_sync(&button->resume_work);
 #endif
 	mutex_lock(&button->pm_lock);
 	cyttsp_button_suspend_locked(button);
@@ -387,6 +396,7 @@ static void cyttsp_button_shutdown(struct i2c_client *client)
 	if (button) {
 #ifdef CONFIG_FB
 		fb_unregister_client(&button->fb_notif);
+		cancel_work_sync(&button->resume_work);
 #endif
 		mutex_lock(&button->pm_lock);
 		cyttsp_button_suspend_locked(button);

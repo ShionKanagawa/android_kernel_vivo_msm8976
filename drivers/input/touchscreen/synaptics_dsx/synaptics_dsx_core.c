@@ -105,6 +105,7 @@ static ssize_t synaptics_rmi4_full_pm_cycle_store(struct device *dev,
 		struct device_attribute *attr, const char *buf, size_t count);
 
 #if defined(CONFIG_FB)
+static void synaptics_rmi4_fb_resume_work(struct work_struct *work);
 static int fb_notifier_callback(struct notifier_block *self,
 				unsigned long event, void *data);
 #elif defined(CONFIG_HAS_EARLYSUSPEND)
@@ -3682,6 +3683,7 @@ static int synaptics_rmi4_probe(struct platform_device *pdev)
 	}
 
 #ifdef CONFIG_FB
+	INIT_WORK(&rmi4_data->fb_resume_work, synaptics_rmi4_fb_resume_work);
 	rmi4_data->fb_notif.notifier_call = fb_notifier_callback;
 
 	retval = fb_register_client(&rmi4_data->fb_notif);
@@ -3867,13 +3869,14 @@ static int synaptics_rmi4_remove(struct platform_device *pdev)
 	flush_workqueue(exp_data.workqueue);
 	destroy_workqueue(exp_data.workqueue);
 
-	synaptics_rmi4_irq_enable(rmi4_data, false);
-
 #if defined(CONFIG_FB)
 	fb_unregister_client(&rmi4_data->fb_notif);
+	cancel_work_sync(&rmi4_data->fb_resume_work);
 #elif defined(CONFIG_HAS_EARLYSUSPEND)
 	unregister_early_suspend(&rmi4_data->early_suspend);
 #endif
+
+	synaptics_rmi4_irq_enable(rmi4_data, false);
 
 	synaptics_rmi4_empty_fn_list(rmi4_data);
 	input_unregister_device(rmi4_data->input_dev);
@@ -3932,6 +3935,14 @@ static int synaptics_rmi4_remove(struct platform_device *pdev)
 }
 
 #if defined(CONFIG_FB)
+static void synaptics_rmi4_fb_resume_work(struct work_struct *work)
+{
+	struct synaptics_rmi4_data *rmi4_data = container_of(work,
+			struct synaptics_rmi4_data, fb_resume_work);
+
+	synaptics_rmi4_resume(&rmi4_data->input_dev->dev);
+}
+
 static int fb_notifier_callback(struct notifier_block *self,
 				unsigned long event, void *data)
 {
@@ -3944,17 +3955,17 @@ static int fb_notifier_callback(struct notifier_block *self,
 		blank = evdata->data;
 		if (event == FB_EARLY_EVENT_BLANK) {
 			synaptics_secure_touch_stop(rmi4_data, 0);
-			if (*blank == FB_BLANK_POWERDOWN)
+			if (*blank == FB_BLANK_POWERDOWN) {
+				cancel_work_sync(&rmi4_data->fb_resume_work);
 				synaptics_rmi4_suspend(
 					&(rmi4_data->input_dev->dev));
+			}
 		} else if (event == FB_R_EARLY_EVENT_BLANK) {
 			if (*blank == FB_BLANK_POWERDOWN)
-				synaptics_rmi4_resume(
-					&(rmi4_data->input_dev->dev));
+				schedule_work(&rmi4_data->fb_resume_work);
 		} else if (event == FB_EVENT_BLANK) {
 			if (*blank == FB_BLANK_UNBLANK)
-				synaptics_rmi4_resume(
-					&(rmi4_data->input_dev->dev));
+				schedule_work(&rmi4_data->fb_resume_work);
 		}
 	}
 
