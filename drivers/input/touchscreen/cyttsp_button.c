@@ -2,6 +2,9 @@
 /* Minimal Cypress capacitive button driver for Vivo PD1619. */
 
 #include <linux/delay.h>
+#ifdef CONFIG_FB
+#include <linux/fb.h>
+#endif
 #include <linux/gpio.h>
 #include <linux/i2c.h>
 #include <linux/input.h>
@@ -20,11 +23,16 @@ struct cyttsp_button {
 	struct input_dev *input;
 	struct regulator *vcc_i2c;
 	struct mutex io_lock;
+	struct mutex pm_lock;
+#ifdef CONFIG_FB
+	struct notifier_block fb_notif;
+#endif
 	u32 keycodes[CYTTSP_MAX_KEYS];
 	u32 key_count;
 	u32 irq_gpio;
 	u32 vdd_gpio;
 	u32 irq_flags;
+	u16 bootloader_addr;
 	u8 status_reg;
 	u8 last_status;
 	bool vdd_active_low;
@@ -131,6 +139,9 @@ static int cyttsp_button_parse_dt(struct device *dev,
 		return ret;
 	button->status_reg = value;
 
+	if (!of_property_read_u32(np, "cyttsp,bootloader-addr", &value))
+		button->bootloader_addr = value;
+
 	ret = of_property_read_u32(np, "cyttsp,key-num", &button->key_count);
 	if (ret || !button->key_count || button->key_count > CYTTSP_MAX_KEYS)
 		return -EINVAL;
@@ -138,6 +149,123 @@ static int cyttsp_button_parse_dt(struct device *dev,
 	return of_property_read_u32_array(np, "cyttsp,key-codes",
 			button->keycodes, button->key_count);
 }
+
+static void cyttsp_button_suspend_locked(struct cyttsp_button *button)
+{
+	int i;
+
+	if (button->suspended)
+		return;
+	button->suspended = true;
+	disable_irq(button->client->irq);
+	if (button->last_status && button->input) {
+		for (i = 0; i < button->key_count; i++) {
+			if (button->last_status & BIT(i))
+				input_report_key(button->input,
+						button->keycodes[i], 0);
+		}
+		input_sync(button->input);
+		button->last_status = 0;
+	}
+	cyttsp_button_set_power(button, false);
+}
+
+static int cyttsp_button_exit_bootloader(struct cyttsp_button *button)
+{
+	u8 cmd[8] = { 0x01, 0x3b, 0x01, 0x00, 0x00, 0xc3, 0xff, 0x17 };
+	struct i2c_msg msg;
+	int ret;
+
+	if (!button->bootloader_addr)
+		return 0;
+
+	msg.addr = button->bootloader_addr;
+	msg.flags = 0;
+	msg.len = sizeof(cmd);
+	msg.buf = cmd;
+
+	mutex_lock(&button->io_lock);
+	ret = i2c_transfer(button->client->adapter, &msg, 1);
+	mutex_unlock(&button->io_lock);
+
+	if (ret == 1) {
+		msleep(50);
+		return 0;
+	}
+	return ret < 0 ? ret : -EIO;
+}
+
+static void cyttsp_button_resume_locked(struct cyttsp_button *button)
+{
+	int ret;
+
+	if (!button->suspended)
+		return;
+	ret = cyttsp_button_set_power(button, true);
+	if (ret) {
+		dev_err(&button->client->dev,
+			"Failed to power on capacitive keys: %d\n", ret);
+		return;
+	}
+	msleep(100);
+	cyttsp_button_exit_bootloader(button);
+	ret = cyttsp_button_read_reg(button, button->status_reg,
+			&button->last_status);
+	if (ret) {
+		msleep(50);
+		ret = cyttsp_button_read_reg(button, button->status_reg,
+				&button->last_status);
+	}
+	if (ret) {
+		dev_warn(&button->client->dev,
+			"Failed to read initial key status on resume: %d\n",
+			ret);
+		button->last_status = 0;
+	}
+	button->suspended = false;
+	enable_irq(button->client->irq);
+}
+
+#ifdef CONFIG_FB
+static int cyttsp_button_fb_notifier_callback(struct notifier_block *self,
+		unsigned long event, void *data)
+{
+	struct fb_event *evdata = data;
+	struct cyttsp_button *button = container_of(self, struct cyttsp_button,
+						    fb_notif);
+	int *blank;
+
+	if (!evdata || !evdata->data)
+		return 0;
+
+	if (evdata->info && evdata->info->node != 0)
+		return 0;
+
+	blank = evdata->data;
+
+	if (event == FB_EARLY_EVENT_BLANK) {
+		if (*blank != FB_BLANK_UNBLANK) {
+			mutex_lock(&button->pm_lock);
+			cyttsp_button_suspend_locked(button);
+			mutex_unlock(&button->pm_lock);
+		}
+	} else if (event == FB_R_EARLY_EVENT_BLANK) {
+		if (*blank != FB_BLANK_UNBLANK) {
+			mutex_lock(&button->pm_lock);
+			cyttsp_button_resume_locked(button);
+			mutex_unlock(&button->pm_lock);
+		}
+	} else if (event == FB_EVENT_BLANK) {
+		if (*blank == FB_BLANK_UNBLANK) {
+			mutex_lock(&button->pm_lock);
+			cyttsp_button_resume_locked(button);
+			mutex_unlock(&button->pm_lock);
+		}
+	}
+
+	return 0;
+}
+#endif
 
 static int cyttsp_button_probe(struct i2c_client *client,
 		const struct i2c_device_id *id)
@@ -154,6 +282,7 @@ static int cyttsp_button_probe(struct i2c_client *client,
 		return -ENOMEM;
 	button->client = client;
 	mutex_init(&button->io_lock);
+	mutex_init(&button->pm_lock);
 
 	ret = cyttsp_button_parse_dt(&client->dev, button);
 	if (ret)
@@ -170,7 +299,11 @@ static int cyttsp_button_probe(struct i2c_client *client,
 	ret = cyttsp_button_set_power(button, true);
 	if (ret)
 		return ret;
-	msleep(110);
+	msleep(100);
+	cyttsp_button_exit_bootloader(button);
+	if (cyttsp_button_read_reg(button, button->status_reg,
+			&button->last_status))
+		button->last_status = 0;
 
 	ret = devm_gpio_request_one(&client->dev, button->irq_gpio,
 			GPIOF_IN, "cyttsp_button_irq");
@@ -205,10 +338,21 @@ static int cyttsp_button_probe(struct i2c_client *client,
 		goto err_unregister_input;
 
 	i2c_set_clientdata(client, button);
+#ifdef CONFIG_FB
+	button->fb_notif.notifier_call = cyttsp_button_fb_notifier_callback;
+	ret = fb_register_client(&button->fb_notif);
+	if (ret) {
+		dev_err(&client->dev, "Unable to register fb_notifier: %d\n",
+			ret);
+		goto err_free_irq;
+	}
+#endif
 	dev_info(&client->dev, "registered %u capacitive keys\n",
 			button->key_count);
 	return 0;
 
+err_free_irq:
+	devm_free_irq(&client->dev, client->irq, button);
 err_unregister_input:
 	input_unregister_device(button->input);
 	button->input = NULL;
@@ -225,9 +369,14 @@ static int cyttsp_button_remove(struct i2c_client *client)
 {
 	struct cyttsp_button *button = i2c_get_clientdata(client);
 
+#ifdef CONFIG_FB
+	fb_unregister_client(&button->fb_notif);
+#endif
+	mutex_lock(&button->pm_lock);
+	cyttsp_button_suspend_locked(button);
+	mutex_unlock(&button->pm_lock);
 	input_unregister_device(button->input);
 	button->input = NULL;
-	cyttsp_button_set_power(button, false);
 	return 0;
 }
 
@@ -235,38 +384,15 @@ static void cyttsp_button_shutdown(struct i2c_client *client)
 {
 	struct cyttsp_button *button = i2c_get_clientdata(client);
 
-	if (button)
-		cyttsp_button_set_power(button, false);
-}
-
-#ifdef CONFIG_PM_SLEEP
-static int cyttsp_button_suspend(struct device *dev)
-{
-	struct i2c_client *client = to_i2c_client(dev);
-	struct cyttsp_button *button = i2c_get_clientdata(client);
-
-	button->suspended = true;
-	disable_irq(client->irq);
-	cyttsp_button_set_power(button, false);
-	return 0;
-}
-
-static int cyttsp_button_resume(struct device *dev)
-{
-	struct i2c_client *client = to_i2c_client(dev);
-	struct cyttsp_button *button = i2c_get_clientdata(client);
-
-	cyttsp_button_set_power(button, true);
-	msleep(110);
-	cyttsp_button_read_reg(button, button->status_reg, &button->last_status);
-	button->suspended = false;
-	enable_irq(client->irq);
-	return 0;
-}
+	if (button) {
+#ifdef CONFIG_FB
+		fb_unregister_client(&button->fb_notif);
 #endif
-
-static SIMPLE_DEV_PM_OPS(cyttsp_button_pm_ops, cyttsp_button_suspend,
-		cyttsp_button_resume);
+		mutex_lock(&button->pm_lock);
+		cyttsp_button_suspend_locked(button);
+		mutex_unlock(&button->pm_lock);
+	}
+}
 
 static const struct of_device_id cyttsp_button_of_match[] = {
 	{ .compatible = "cyttsp,cyttsp-button" },
@@ -285,7 +411,6 @@ static struct i2c_driver cyttsp_button_driver = {
 		.name = "cyttsp-button",
 		.owner = THIS_MODULE,
 		.of_match_table = cyttsp_button_of_match,
-		.pm = &cyttsp_button_pm_ops,
 	},
 	.probe = cyttsp_button_probe,
 	.remove = cyttsp_button_remove,
