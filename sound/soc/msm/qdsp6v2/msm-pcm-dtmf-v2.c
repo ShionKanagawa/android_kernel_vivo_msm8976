@@ -25,6 +25,7 @@
 #include "msm-pcm-q6-v2.h"
 #include "msm-pcm-routing-v2.h"
 #include "q6voice.h"
+#include "msm-mixer-array.h"
 
 enum {
 	DTMF_IN_RX,
@@ -95,10 +96,17 @@ static struct snd_pcm_hardware msm_pcm_hardware = {
 static int msm_dtmf_rx_generate_put(struct snd_kcontrol *kcontrol,
 				    struct snd_ctl_elem_value *ucontrol)
 {
-	uint16_t low_freq = ucontrol->value.integer.value[0];
-	uint16_t high_freq = ucontrol->value.integer.value[1];
-	int64_t duration = ucontrol->value.integer.value[2];
-	uint16_t gain = ucontrol->value.integer.value[3];
+	u32 args[4];
+	uint16_t low_freq;
+	uint16_t high_freq;
+	int64_t duration;
+	uint16_t gain;
+
+	msm_mixer_parse_u32_args(ucontrol, 4, 0xffffffffUL, args);
+	low_freq = (uint16_t)args[0];
+	high_freq = (uint16_t)args[1];
+	duration = (int64_t)(s32)args[2];
+	gain = (uint16_t)args[3];
 
 	pr_debug("%s: low_freq=%d high_freq=%d duration=%d gain=%d\n",
 		 __func__, low_freq, high_freq, (int)duration, gain);

@@ -46,6 +46,7 @@
 #include <sound/msm-audio-effects-q6-v2.h>
 #include "msm-pcm-routing-v2.h"
 #include "audio_ocmem.h"
+#include "msm-mixer-array.h"
 
 #define DSP_PP_BUFFERING_IN_MSEC	25
 #define PARTIAL_DRAIN_ACK_EARLY_BY_MSEC	150
@@ -2301,6 +2302,7 @@ static int msm_compr_volume_put(struct snd_kcontrol *kcontrol,
 			snd_soc_platform_get_drvdata(platform);
 	struct snd_compr_stream *cstream = NULL;
 	uint32_t *volume = NULL;
+	uint32_t args[2];
 
 	if (fe_id >= MSM_FRONTEND_DAI_MAX) {
 		pr_err("%s Received out of bounds fe_id %lu\n",
@@ -2311,8 +2313,10 @@ static int msm_compr_volume_put(struct snd_kcontrol *kcontrol,
 	cstream = pdata->cstream[fe_id];
 	volume = pdata->volume[fe_id];
 
-	volume[0] = ucontrol->value.integer.value[0];
-	volume[1] = ucontrol->value.integer.value[1];
+	msm_mixer_parse_u32_args(ucontrol, 2, COMPRESSED_LR_VOL_MAX_STEPS,
+				 args);
+	volume[0] = args[0];
+	volume[1] = args[1];
 	pr_debug("%s: fe_id %lu left_vol %d right_vol %d\n",
 		 __func__, fe_id, volume[0], volume[1]);
 	if (cstream)
@@ -2353,7 +2357,8 @@ static int msm_compr_audio_effects_config_put(struct snd_kcontrol *kcontrol,
 	struct msm_compr_audio_effects *audio_effects = NULL;
 	struct snd_compr_stream *cstream = NULL;
 	struct msm_compr_audio *prtd = NULL;
-	long *values = &(ucontrol->value.integer.value[0]);
+	long *values_buf = NULL;
+	long *values;
 	int effects_module;
 	int ret = 0;
 
@@ -2381,11 +2386,21 @@ static int msm_compr_audio_effects_config_put(struct snd_kcontrol *kcontrol,
 	if (prtd->compr_passthr != LEGACY_PCM) {
 		pr_debug("%s: No effects for compr_type[%d]\n",
 			__func__, prtd->compr_passthr);
-		return 0;
+		ret = 0;
+		goto done;
 	} else {
 		pr_debug("%s: Effects supported for compr_type[%d]\n",
 			 __func__, prtd->compr_passthr);
 	}
+	values_buf = kcalloc(MAX_PP_PARAMS_SZ + 1, sizeof(*values_buf),
+			     GFP_KERNEL);
+	if (!values_buf) {
+		ret = -ENOMEM;
+		goto done;
+	}
+	msm_mixer_parse_long_args(ucontrol, MAX_PP_PARAMS_SZ, 0xffffffffUL,
+				  values_buf);
+	values = values_buf;
 	effects_module = *values++;
 	switch (effects_module) {
 	case VIRTUALIZER_MODULE:
@@ -2445,6 +2460,7 @@ static int msm_compr_audio_effects_config_put(struct snd_kcontrol *kcontrol,
 		ret = -EINVAL;
 	}
 done:
+	kfree(values_buf);
 	mutex_unlock(&pdata->lock);
 	return ret;
 }
@@ -2497,7 +2513,7 @@ static int msm_compr_query_audio_effect_put(struct snd_kcontrol *kcontrol,
 	struct snd_compr_stream *cstream = NULL;
 	struct msm_compr_audio *prtd = NULL;
 	int ret = 0;
-	long *values = &(ucontrol->value.integer.value[0]);
+	u32 args[5];
 
 	if (fe_id >= MSM_FRONTEND_DAI_MAX) {
 		pr_err("%s Received out of bounds fe_id %lu\n",
@@ -2524,11 +2540,12 @@ static int msm_compr_query_audio_effect_put(struct snd_kcontrol *kcontrol,
 		ret = -EPERM;
 		goto done;
 	}
-	audio_effects->query.mod_id = (u32)*values++;
-	audio_effects->query.parm_id = (u32)*values++;
-	audio_effects->query.size = (u32)*values++;
-	audio_effects->query.offset = (u32)*values++;
-	audio_effects->query.device = (u32)*values++;
+	msm_mixer_parse_u32_args(ucontrol, 5, 0xffffffffUL, args);
+	audio_effects->query.mod_id = args[0];
+	audio_effects->query.parm_id = args[1];
+	audio_effects->query.size = args[2];
+	audio_effects->query.offset = args[3];
+	audio_effects->query.device = args[4];
 done:
 	mutex_unlock(&pdata->lock);
 	return ret;
@@ -2631,7 +2648,8 @@ static int msm_compr_dec_params_put(struct snd_kcontrol *kcontrol,
 	struct msm_compr_dec_params *dec_params = NULL;
 	struct snd_compr_stream *cstream = NULL;
 	struct msm_compr_audio *prtd = NULL;
-	long *values = &(ucontrol->value.integer.value[0]);
+	u32 args[1 + 2 * DDP_DEC_MAX_NUM_PARAM];
+	u32 params_len;
 	int rc = 0;
 
 	pr_debug("%s\n", __func__);
@@ -2675,16 +2693,24 @@ static int msm_compr_dec_params_put(struct snd_kcontrol *kcontrol,
 			break;
 		 }
 
-		ddp->params_length = (*values++);
-		if (ddp->params_length > DDP_DEC_MAX_NUM_PARAM) {
-			pr_err("%s: invalid num of params:: %d\n", __func__,
-				ddp->params_length);
+		/*
+		 * On little-endian arm64, the low 32 bits of value[0] hold the
+		 * first argument in both native and packed layouts; 1 + 2 * 18
+		 * (37) fits inside the 128-slot snd_ctl_elem_value array.
+		 */
+		params_len = (u32)ucontrol->value.integer.value[0];
+		if (params_len > DDP_DEC_MAX_NUM_PARAM) {
+			pr_err("%s: invalid num of params:: %u\n", __func__,
+				params_len);
 			rc = -EINVAL;
 			goto end;
 		}
-		for (cnt = 0; cnt < ddp->params_length; cnt++) {
-			ddp->params_id[cnt] = *values++;
-			ddp->params_value[cnt] = *values++;
+		msm_mixer_parse_u32_args(ucontrol, 1 + 2 * (int)params_len,
+					 0xffffffffUL, args);
+		ddp->params_length = args[0];
+		for (cnt = 0; cnt < params_len; cnt++) {
+			ddp->params_id[cnt] = args[1 + 2 * cnt];
+			ddp->params_value[cnt] = args[2 + 2 * cnt];
 		}
 		prtd = cstream->runtime->private_data;
 		if (prtd && prtd->audio_client)
@@ -2715,6 +2741,7 @@ static int msm_compr_app_type_cfg_put(struct snd_kcontrol *kcontrol,
 	int app_type;
 	int acdb_dev_id;
 	int sample_rate = 48000;
+	uint32_t args[3];
 
 	pr_debug("%s: fe_id- %llu\n", __func__, fe_id);
 	if (fe_id >= MSM_FRONTEND_DAI_MAX) {
@@ -2723,10 +2750,11 @@ static int msm_compr_app_type_cfg_put(struct snd_kcontrol *kcontrol,
 		return -EINVAL;
 	}
 
-	app_type = ucontrol->value.integer.value[0];
-	acdb_dev_id = ucontrol->value.integer.value[1];
-	if (0 != ucontrol->value.integer.value[2])
-		sample_rate = ucontrol->value.integer.value[2];
+	msm_mixer_parse_u32_args(ucontrol, 3, 0xffffffffUL, args);
+	app_type = args[0];
+	acdb_dev_id = args[1];
+	if (0 != args[2])
+		sample_rate = args[2];
 	pr_debug("%s: app_type- %d acdb_dev_id- %d sample_rate- %d\n",
 		__func__, app_type, acdb_dev_id, sample_rate);
 	msm_pcm_routing_reg_stream_app_type_cfg(fe_id, app_type,
@@ -2741,6 +2769,22 @@ static int msm_compr_app_type_cfg_get(struct snd_kcontrol *kcontrol,
 	return 0;
 }
 
+/*
+ * Decode the packed channel map layout when the native slots do not look
+ * like channel ids.
+ */
+static void msm_compr_parse_chmap(struct snd_ctl_elem_value *ucontrol,
+				  char *channel_map)
+{
+	uint32_t args[PCM_FORMAT_MAX_NUM_CHANNEL];
+	int i;
+
+	msm_mixer_parse_u32_args(ucontrol, PCM_FORMAT_MAX_NUM_CHANNEL,
+				 0xffff, args);
+	for (i = 0; i < PCM_FORMAT_MAX_NUM_CHANNEL; i++)
+		channel_map[i] = (char)args[i];
+}
+
 static int msm_compr_channel_map_put(struct snd_kcontrol *kcontrol,
 				     struct snd_ctl_elem_value *ucontrol)
 {
@@ -2748,7 +2792,7 @@ static int msm_compr_channel_map_put(struct snd_kcontrol *kcontrol,
 	u64 fe_id = kcontrol->private_value;
 	struct msm_compr_pdata *pdata = (struct msm_compr_pdata *)
 			snd_soc_platform_get_drvdata(platform);
-	int rc = 0, i;
+	int rc = 0;
 
 	pr_debug("%s: fe_id- %llu\n", __func__, fe_id);
 
@@ -2761,9 +2805,8 @@ static int msm_compr_channel_map_put(struct snd_kcontrol *kcontrol,
 
 	if (pdata->ch_map[fe_id]) {
 		pdata->ch_map[fe_id]->set_ch_map = true;
-		for (i = 0; i < PCM_FORMAT_MAX_NUM_CHANNEL; i++)
-			pdata->ch_map[fe_id]->channel_map[i] =
-				(char)(ucontrol->value.integer.value[i]);
+		msm_compr_parse_chmap(ucontrol,
+				    pdata->ch_map[fe_id]->channel_map);
 	} else {
 		pr_debug("%s: no memory for ch_map, default will be set\n",
 			__func__);

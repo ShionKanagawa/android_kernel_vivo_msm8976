@@ -31,6 +31,7 @@
 #include "msm-pcm-routing-v2.h"
 #include "q6voice.h"
 #include "audio_ocmem.h"
+#include "msm-mixer-array.h"
 
 #define SHARED_MEM_BUF 2
 #define VOIP_MAX_Q_LEN 10
@@ -218,8 +219,13 @@ static int msm_voip_mute_put(struct snd_kcontrol *kcontrol,
 			     struct snd_ctl_elem_value *ucontrol)
 {
 	int ret = 0;
-	int mute = ucontrol->value.integer.value[0];
-	int ramp_duration = ucontrol->value.integer.value[1];
+	u32 args[2];
+	int mute;
+	int ramp_duration;
+
+	msm_mixer_parse_u32_args(ucontrol, 2, MAX_RAMP_DURATION, args);
+	mute = (int)args[0];
+	ramp_duration = (int)args[1];
 
 	if ((mute < 0) || (mute > 1) || (ramp_duration < 0)) {
 		pr_err(" %s Invalid arguments", __func__);
@@ -242,8 +248,13 @@ static int msm_voip_gain_put(struct snd_kcontrol *kcontrol,
 			     struct snd_ctl_elem_value *ucontrol)
 {
 	int ret = 0;
-	int volume = ucontrol->value.integer.value[0];
-	int ramp_duration = ucontrol->value.integer.value[1];
+	u32 args[2];
+	int volume;
+	int ramp_duration;
+
+	msm_mixer_parse_u32_args(ucontrol, 2, MAX_RAMP_DURATION, args);
+	volume = (int)args[0];
+	ramp_duration = (int)args[1];
 
 	if ((volume < 0) || (ramp_duration < 0)) {
 		pr_err(" %s Invalid arguments", __func__);
@@ -1403,10 +1414,13 @@ static int msm_voip_evrc_min_max_rate_config_get(struct snd_kcontrol *kcontrol,
 static int msm_voip_evrc_min_max_rate_config_put(struct snd_kcontrol *kcontrol,
 					 struct snd_ctl_elem_value *ucontrol)
 {
+	u32 args[2];
+
+	msm_mixer_parse_u32_args(ucontrol, 2, 0xffffffffUL, args);
 	mutex_lock(&voip_info.lock);
 
-	voip_info.evrc_min_rate = ucontrol->value.integer.value[0];
-	voip_info.evrc_max_rate = ucontrol->value.integer.value[1];
+	voip_info.evrc_min_rate = args[0];
+	voip_info.evrc_max_rate = args[1];
 
 	pr_debug("%s(): evrc_min_rate=%d,evrc_max_rate=%d\n", __func__,
 		  voip_info.evrc_min_rate, voip_info.evrc_max_rate);

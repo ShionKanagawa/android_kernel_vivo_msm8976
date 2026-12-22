@@ -38,6 +38,7 @@
 
 #include "msm-pcm-q6-v2.h"
 #include "msm-pcm-routing-v2.h"
+#include "msm-mixer-array.h"
 #include <linux/ratelimit.h>
 
 enum stream_state {
@@ -1079,10 +1080,21 @@ static int msm_pcm_add_volume_control(struct snd_soc_pcm_runtime *rtd)
 	return 0;
 }
 
+static void msm_pcm_parse_chmap(struct snd_ctl_elem_value *ucontrol,
+				char *channel_map)
+{
+	u32 args[PCM_FORMAT_MAX_NUM_CHANNEL];
+	int i;
+
+	msm_mixer_parse_u32_args(ucontrol, PCM_FORMAT_MAX_NUM_CHANNEL,
+				 0xffff, args);
+	for (i = 0; i < PCM_FORMAT_MAX_NUM_CHANNEL; i++)
+		channel_map[i] = (char)args[i];
+}
+
 static int msm_pcm_chmap_ctl_put(struct snd_kcontrol *kcontrol,
 				struct snd_ctl_elem_value *ucontrol)
 {
-	int i;
 	struct snd_pcm_chmap *info = snd_kcontrol_chip(kcontrol);
 	unsigned int idx = snd_ctl_get_ioffidx(kcontrol, &ucontrol->id);
 	struct snd_pcm_substream *substream;
@@ -1112,9 +1124,7 @@ static int msm_pcm_chmap_ctl_put(struct snd_kcontrol *kcontrol,
 	prtd = substream->runtime->private_data;
 	if (prtd) {
 		prtd->set_channel_map = true;
-			for (i = 0; i < PCM_FORMAT_MAX_NUM_CHANNEL; i++)
-				prtd->channel_map[i] =
-				(char)(ucontrol->value.integer.value[i]);
+		msm_pcm_parse_chmap(ucontrol, prtd->channel_map);
 	}
 	mutex_unlock(&pdata->lock);
 	return 0;
@@ -1203,6 +1213,7 @@ static int msm_pcm_app_type_cfg_ctl_put(struct snd_kcontrol *kcontrol,
 	int app_type;
 	int acdb_dev_id;
 	int sample_rate = 48000;
+	uint32_t args[3];
 
 	pr_debug("%s: fe_id- %llu\n", __func__, fe_id);
 	if (fe_id >= MSM_FRONTEND_DAI_MAX) {
@@ -1211,10 +1222,11 @@ static int msm_pcm_app_type_cfg_ctl_put(struct snd_kcontrol *kcontrol,
 		return -EINVAL;
 	}
 
-	app_type = ucontrol->value.integer.value[0];
-	acdb_dev_id = ucontrol->value.integer.value[1];
-	if (0 != ucontrol->value.integer.value[2])
-		sample_rate = ucontrol->value.integer.value[2];
+	msm_mixer_parse_u32_args(ucontrol, 3, 0xffffffffUL, args);
+	app_type = args[0];
+	acdb_dev_id = args[1];
+	if (0 != args[2])
+		sample_rate = args[2];
 	pr_debug("%s: app_type- %d acdb_dev_id- %d sample_rate- %d\n",
 		__func__, app_type, acdb_dev_id, sample_rate);
 	msm_pcm_routing_reg_stream_app_type_cfg(fe_id, app_type,

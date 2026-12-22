@@ -390,13 +390,67 @@ static int msm_pcm_ioctl(struct snd_pcm_substream *substream,
 	return ret;
 }
 
+static bool msm_voice_is_valid_session_id(uint32_t session_id)
+{
+	switch (session_id) {
+	case VOICE_SESSION_VSID:
+	case VOICE2_SESSION_VSID:
+	case VOLTE_SESSION_VSID:
+	case VOIP_SESSION_VSID:
+	case QCHAT_SESSION_VSID:
+	case VOWLAN_SESSION_VSID:
+	case VOICEMMODE1_VSID:
+	case VOICEMMODE2_VSID:
+	case ALL_SESSION_VSID:
+		return true;
+	default:
+		return false;
+	}
+}
+
+/*
+ * The prebuilt 64-bit QTI audio HAL passes 32-bit parameter arrays to
+ * tinyalsa's mixer_ctl_set_array(), which copies the array into the
+ * 64-bit snd_ctl_elem_value slots. That packs two 32-bit arguments into
+ * every long slot (and leaves the remaining slots with stack garbage), so
+ * the native "long" interpretation sees a corrupted session id and ramp
+ * duration. Reconstruct the packed arguments when the native layout does
+ * not carry a valid session id.
+ */
+static void msm_voice_parse_values(struct snd_ctl_elem_value *ucontrol,
+				   int count, int *values)
+{
+	const uint32_t *packed = (const uint32_t *)ucontrol->value.integer.value;
+	bool native_valid;
+	int i;
+
+	native_valid = count > 1 &&
+		msm_voice_is_valid_session_id(
+			(uint32_t)ucontrol->value.integer.value[1]);
+
+	if (!native_valid && count > 1 &&
+	    msm_voice_is_valid_session_id(packed[1])) {
+		for (i = 0; i < count; i++)
+			values[i] = (int)packed[i];
+		return;
+	}
+
+	for (i = 0; i < count; i++)
+		values[i] = (int)ucontrol->value.integer.value[i];
+}
+
 static int msm_voice_gain_put(struct snd_kcontrol *kcontrol,
 			      struct snd_ctl_elem_value *ucontrol)
 {
 	int ret = 0;
-	int volume = ucontrol->value.integer.value[0];
-	uint32_t session_id = ucontrol->value.integer.value[1];
-	int ramp_duration = ucontrol->value.integer.value[2];
+	int args[3];
+	int volume, ramp_duration;
+	uint32_t session_id;
+
+	msm_voice_parse_values(ucontrol, 3, args);
+	volume = args[0];
+	session_id = args[1];
+	ramp_duration = args[2];
 
 	if ((volume < 0) || (ramp_duration < 0)
 		|| (ramp_duration > MAX_RAMP_DURATION)) {
@@ -419,9 +473,14 @@ static int msm_voice_mute_put(struct snd_kcontrol *kcontrol,
 			      struct snd_ctl_elem_value *ucontrol)
 {
 	int ret = 0;
-	int mute = ucontrol->value.integer.value[0];
-	uint32_t session_id = ucontrol->value.integer.value[1];
-	int ramp_duration = ucontrol->value.integer.value[2];
+	int args[3];
+	int mute, ramp_duration;
+	uint32_t session_id;
+
+	msm_voice_parse_values(ucontrol, 3, args);
+	mute = args[0];
+	session_id = args[1];
+	ramp_duration = args[2];
 
 	if ((mute < 0) || (mute > 1) || (ramp_duration < 0)
 		|| (ramp_duration > MAX_RAMP_DURATION)) {
@@ -444,9 +503,14 @@ static int msm_voice_tx_device_mute_put(struct snd_kcontrol *kcontrol,
 					struct snd_ctl_elem_value *ucontrol)
 {
 	int ret = 0;
-	int mute = ucontrol->value.integer.value[0];
-	uint32_t session_id = ucontrol->value.integer.value[1];
-	int ramp_duration = ucontrol->value.integer.value[2];
+	int args[3];
+	int mute, ramp_duration;
+	uint32_t session_id;
+
+	msm_voice_parse_values(ucontrol, 3, args);
+	mute = args[0];
+	session_id = args[1];
+	ramp_duration = args[2];
 
 	if ((mute < 0) || (mute > 1) || (ramp_duration < 0) ||
 	    (ramp_duration > MAX_RAMP_DURATION)) {
@@ -470,9 +534,14 @@ static int msm_voice_rx_device_mute_put(struct snd_kcontrol *kcontrol,
 					struct snd_ctl_elem_value *ucontrol)
 {
 	int ret = 0;
-	int mute = ucontrol->value.integer.value[0];
-	uint32_t session_id = ucontrol->value.integer.value[1];
-	int ramp_duration = ucontrol->value.integer.value[2];
+	int args[3];
+	int mute, ramp_duration;
+	uint32_t session_id;
+
+	msm_voice_parse_values(ucontrol, 3, args);
+	mute = args[0];
+	session_id = args[1];
+	ramp_duration = args[2];
 
 	if ((mute < 0) || (mute > 1) || (ramp_duration < 0) ||
 	    (ramp_duration > MAX_RAMP_DURATION)) {
@@ -527,8 +596,13 @@ static int msm_voice_tty_mode_put(struct snd_kcontrol *kcontrol,
 static int msm_voice_slowtalk_put(struct snd_kcontrol *kcontrol,
 			struct snd_ctl_elem_value *ucontrol)
 {
-	int st_enable = ucontrol->value.integer.value[0];
-	uint32_t session_id = ucontrol->value.integer.value[1];
+	int args[2];
+	int st_enable;
+	uint32_t session_id;
+
+	msm_voice_parse_values(ucontrol, 2, args);
+	st_enable = args[0];
+	session_id = args[1];
 
 	pr_debug("%s: st enable=%d session_id=%#x\n", __func__, st_enable,
 		 session_id);
@@ -543,8 +617,13 @@ static int msm_voice_hd_voice_put(struct snd_kcontrol *kcontrol,
 				  struct snd_ctl_elem_value *ucontrol)
 {
 	int ret = 0;
-	uint32_t hd_enable = ucontrol->value.integer.value[0];
-	uint32_t session_id = ucontrol->value.integer.value[1];
+	int args[2];
+	uint32_t hd_enable;
+	uint32_t session_id;
+
+	msm_voice_parse_values(ucontrol, 2, args);
+	hd_enable = args[0];
+	session_id = args[1];
 
 	pr_debug("%s: HD Voice enable=%d session_id=%#x\n", __func__, hd_enable,
 		 session_id);
@@ -558,8 +637,13 @@ static int msm_voice_topology_disable_put(struct snd_kcontrol *kcontrol,
 					  struct snd_ctl_elem_value *ucontrol)
 {
 	int ret = 0;
-	int disable = ucontrol->value.integer.value[0];
-	uint32_t session_id = ucontrol->value.integer.value[1];
+	int args[2];
+	int disable;
+	uint32_t session_id;
+
+	msm_voice_parse_values(ucontrol, 2, args);
+	disable = args[0];
+	session_id = args[1];
 
 	if ((disable < 0) || (disable > 1)) {
 		pr_err(" %s Invalid arguments: %d\n", __func__, disable);
