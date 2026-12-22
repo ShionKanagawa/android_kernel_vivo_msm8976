@@ -517,10 +517,10 @@ static int bq27x00_battery_status(struct bq27x00_device_info *di,
 	int status;
 
 	if (bq27xxx_is_chip_version_higher(di)) {
-		if (di->cache.flags & BQ27500_FLAG_FC)
-			status = POWER_SUPPLY_STATUS_FULL;
-		else if (di->cache.flags & BQ27500_FLAG_DSC)
+		if (di->cache.flags & BQ27500_FLAG_DSC)
 			status = POWER_SUPPLY_STATUS_DISCHARGING;
+		else if (di->cache.flags & BQ27500_FLAG_FC)
+			status = POWER_SUPPLY_STATUS_FULL;
 		else
 			status = POWER_SUPPLY_STATUS_CHARGING;
 	} else {
@@ -699,7 +699,8 @@ static int bq27x00_powersupply_init(struct bq27x00_device_info *di)
 {
 	int ret;
 
-	di->bat.type = POWER_SUPPLY_TYPE_BATTERY;
+	if (di->bat.type == POWER_SUPPLY_TYPE_UNKNOWN)
+		di->bat.type = POWER_SUPPLY_TYPE_BATTERY;
 	if (di->chip == BQ27425) {
 		di->bat.properties = bq27425_battery_props;
 		di->bat.num_properties = ARRAY_SIZE(bq27425_battery_props);
@@ -830,6 +831,7 @@ static int bq27x00_battery_probe(struct i2c_client *client,
 	di->bat.name = name;
 	di->bus.read = &bq27x00_read_i2c;
 	if (is_bq27546) {
+		di->bat.type = POWER_SUPPLY_TYPE_BMS;
 		di->battery_type = "bbk_pd1603_second_b_a8_3900mah";
 		di->bat.supplied_to = bq27546_bms_supplicants;
 		di->bat.num_supplicants =
