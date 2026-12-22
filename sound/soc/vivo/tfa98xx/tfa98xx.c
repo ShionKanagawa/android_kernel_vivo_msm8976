@@ -697,6 +697,8 @@ static struct file_operations tfa98xx_debugfs_i2c_fops = {
 };
 static void tfa98xx_debugfs_init(void)
 {
+	if (tfa98xx_debugfs_root)
+		return;
 	mutex_init(&debugfs_lock);
 	tfa98xx_debugfs_root = debugfs_create_dir("tfa98xx", NULL);
 	if(!tfa98xx_debugfs_root)
@@ -1399,20 +1401,21 @@ static int tfa98xx_dts_parse(struct i2c_client *dev, struct tfa98xx *tfa98xx)
 	tfa98xx->tfa98xx_rst_gpio =
 		of_get_named_gpio(node, "qcom,tfa98xx-rst-gpio", 0);
 	if (!gpio_is_valid(tfa98xx->tfa98xx_rst_gpio)) {
-		ret = -EINVAL;
+		dev_dbg(&dev->dev, "no valid smart pa reset gpio specified\n");
+		tfa98xx->tfa98xx_rst_gpio = 0;
 	} else {
 		ret = devm_gpio_request_one(&dev->dev,
 				tfa98xx->tfa98xx_rst_gpio,
 				GPIOF_OUT_INIT_HIGH, "smart pa reset");
-	}
-	if (ret) {
-		tfa98xx->tfa98xx_rst_gpio = 0;
-		pr_err("%s:gpio %d for smart pa reset gpio request failed...\n",
-			__func__, tfa98xx->tfa98xx_rst_gpio);
-	} else {
-		usleep_range(1000, 1000);
-		gpio_set_value(tfa98xx->tfa98xx_rst_gpio, 0);
-		usleep_range(1000, 1000);
+		if (ret) {
+			pr_err("%s:gpio %d for smart pa reset gpio request failed...\n",
+				__func__, tfa98xx->tfa98xx_rst_gpio);
+			tfa98xx->tfa98xx_rst_gpio = 0;
+		} else {
+			usleep_range(1000, 1000);
+			gpio_set_value(tfa98xx->tfa98xx_rst_gpio, 0);
+			usleep_range(1000, 1000);
+		}
 	}
 
 	tfa98xx->name = tfa98xx->suffix;
