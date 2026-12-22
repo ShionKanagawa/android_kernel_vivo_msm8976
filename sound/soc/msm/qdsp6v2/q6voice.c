@@ -17,6 +17,7 @@
 #include <linux/wait.h>
 #include <linux/mutex.h>
 #include <linux/msm_audio_ion.h>
+#include <asm/unaligned.h>
 
 #include <soc/qcom/socinfo.h>
 #include <linux/qdsp6v2/apr_tal.h>
@@ -4547,10 +4548,10 @@ static int voice_send_vol_step_cmd(struct voice_data *v)
 	cvp_vol_step_cmd.cvp_set_vol_step.value = v->dev_rx.volume_step_value;
 	cvp_vol_step_cmd.cvp_set_vol_step.ramp_duration_ms =
 					v->dev_rx.volume_ramp_duration_ms;
-	 pr_debug("%s step_value:%d, ramp_duration_ms:%d",
-			__func__,
-			cvp_vol_step_cmd.cvp_set_vol_step.value,
-			cvp_vol_step_cmd.cvp_set_vol_step.ramp_duration_ms);
+	pr_debug("%s: session=0x%x step_value=%u ramp_duration_ms=%u\n",
+		 __func__, v->session_id,
+		 cvp_vol_step_cmd.cvp_set_vol_step.value,
+		 cvp_vol_step_cmd.cvp_set_vol_step.ramp_duration_ms);
 
 	v->cvp_state = CMD_STATUS_FAIL;
 	ret = apr_send_pkt(apr_cvp, (uint32_t *) &cvp_vol_step_cmd);
@@ -7437,6 +7438,370 @@ done:
 	return ret;
 }
 
+#define CVP_COL_ID_RX_VOL_INDEX	0x00011358
+#define CVP_COL_TYPE_UINT32	0x0001135c
+#define CVP_MOD_ID_RX_GAIN	0x00010ef5
+#define CVP_PARAM_ID_RX_GAIN	0x00010e12
+#define MAX_STEP0_GROUPS	64
+#define MAX_RX_GAIN_ENTRIES	64
+
+/*
+ * Smooth -6 dB/step Q13 gain curve relative to each group's step 0 (UI 6/6
+ * down to 1/6): 0, -6, -12, -18, -24, -30 dB.
+ * Step 0 (max loudness) stays untouched at 100% stock gain.
+ */
+static const u16 rx_vol_step_rel_q13[6] = {
+	8192, 4106, 2058, 1031, 517, 259
+};
+
+static bool voice_find_row_rx_gain(const u8 *buf,
+				   u64 cdft_base, u32 cdft_size,
+				   u64 cdot_base, u32 cdot_size,
+				   u64 dp_base, u32 dp_size,
+				   u64 row_off, u32 num_cols,
+				   u32 *out_doff, u16 *out_q13)
+{
+	u32 cdft_off;
+	u32 cdot_off;
+	u32 n_def;
+	u32 n_dot;
+	u32 lim;
+	u32 k;
+
+	cdft_off = get_unaligned_le32(buf + row_off + (u64)num_cols * 4);
+	cdot_off = get_unaligned_le32(buf + row_off + (u64)num_cols * 4 + 4);
+	if ((u64)cdft_off + 4 > cdft_size ||
+	    (u64)cdot_off + 4 > cdot_size)
+		return false;
+
+	n_def = get_unaligned_le32(buf + cdft_base + cdft_off);
+	n_dot = get_unaligned_le32(buf + cdot_base + cdot_off);
+	if ((u64)cdft_off + 4 + (u64)n_def * 8 > cdft_size ||
+	    (u64)cdot_off + 4 + (u64)n_dot * 4 > cdot_size)
+		return false;
+
+	lim = min(n_def, n_dot);
+	for (k = 0; k < lim; k++) {
+		u32 mid = get_unaligned_le32(
+			buf + cdft_base + cdft_off + 4 + (u64)k * 8);
+		u32 pid = get_unaligned_le32(
+			buf + cdft_base + cdft_off + 4 + (u64)k * 8 + 4);
+		u32 data_off;
+
+		if (mid != CVP_MOD_ID_RX_GAIN ||
+		    pid != CVP_PARAM_ID_RX_GAIN)
+			continue;
+
+		data_off = get_unaligned_le32(
+			buf + cdot_base + cdot_off + 4 + (u64)k * 4);
+		if ((u64)data_off + 8 > dp_size ||
+		    get_unaligned_le32(buf + dp_base + data_off) < 2)
+			return false;
+
+		*out_doff = data_off;
+		*out_q13 = get_unaligned_le16(buf + dp_base + data_off + 4);
+		return true;
+	}
+
+	return false;
+}
+
+static bool voice_rows_same_group(const u8 *buf, u64 row_a, u64 row_b,
+				  u32 num_cols, u32 vol_col_idx)
+{
+	u32 c;
+
+	for (c = 0; c < num_cols; c++) {
+		if (c == vol_col_idx)
+			continue;
+		if (get_unaligned_le32(buf + row_a + (u64)c * 4) !=
+		    get_unaligned_le32(buf + row_b + (u64)c * 4))
+			return false;
+	}
+
+	return true;
+}
+
+static void voice_widen_rx_vol_cal(void)
+{
+	struct cal_block_data *cal_block;
+	struct cal_block_data *col_data;
+	struct audio_cal_info_voc_col *col_info;
+	const struct audio_cal_info_vocvol *vol_info;
+	const u8 *col_bytes;
+	size_t col_size;
+	size_t buf_size;
+	u8 *buf;
+	u32 num_cols;
+	u32 i;
+	int vol_col_idx = -1;
+	u32 version;
+	u32 lut_size;
+	u32 n_rows;
+	u64 row_stride;
+	u64 cdft_hdr, cdft_base;
+	u32 cdft_size;
+	u64 cdot_hdr, cdot_base;
+	u32 cdot_size;
+	u64 dp_hdr, dp_base;
+	u32 dp_size;
+	struct {
+		u32 row_off;
+		u16 q13;
+	} s0_rows[MAX_STEP0_GROUPS];
+	struct {
+		u32 data_off;
+		u16 target_q13;
+		u8 vol_step;
+		bool conflict;
+	} entries[MAX_RX_GAIN_ENTRIES];
+	int n_s0 = 0;
+	int n_entries = 0;
+	int scaled_cnt = 0;
+	u32 step0_q13 = 0;
+	u32 step5_old = 0;
+	u32 step5_new = 0;
+	u32 r;
+	int m;
+	int j;
+
+	mutex_lock(&common.cal_data[CVP_VOCVOL_CAL]->lock);
+	mutex_lock(&common.cal_data[CVP_VOCVOL_COL_CAL]->lock);
+
+	cal_block = cal_utils_get_only_cal_block(
+		common.cal_data[CVP_VOCVOL_CAL]);
+	col_data = cal_utils_get_only_cal_block(
+		common.cal_data[CVP_VOCVOL_COL_CAL]);
+	if (!cal_block || !col_data || !cal_block->cal_data.kvaddr ||
+	    !cal_block->cal_info || !col_data->cal_info) {
+		pr_warn("%s: missing cal_block or col_data\n", __func__);
+		goto unlock;
+	}
+
+	buf_size = cal_block->cal_data.size;
+	if (cal_block->map_data.map_size &&
+	    cal_block->map_data.map_size < buf_size)
+		buf_size = cal_block->map_data.map_size;
+	if (buf_size < 16) {
+		pr_warn("%s: cal buffer too small (%zu)\n", __func__, buf_size);
+		goto unlock;
+	}
+
+	/*
+	 * libaudcal AcdbCmdGetVocColInfo_v2 packs each UINT32 column entry as
+	 * 12 bytes (u32 id, u32 type, u32 na_val), unlike UAPI struct
+	 * audio_cal_col which is 16 bytes due to uint64_t in union na_value.
+	 */
+	col_info = (struct audio_cal_info_voc_col *)col_data->cal_info;
+	vol_info = (const struct audio_cal_info_vocvol *)cal_block->cal_info;
+	if (vol_info->tx_acdb_id != col_info->tx_acdb_id ||
+	    vol_info->rx_acdb_id != col_info->rx_acdb_id) {
+		pr_warn("%s: acdb id mismatch vol=(%d,%d) col=(%d,%d)\n",
+			__func__, vol_info->tx_acdb_id, vol_info->rx_acdb_id,
+			col_info->tx_acdb_id, col_info->rx_acdb_id);
+		goto unlock;
+	}
+	col_bytes = (const u8 *)&col_info->data;
+	col_size = col_data->cal_data.size;
+	if (col_size < 4) {
+		pr_warn("%s: col_data too small (%zu)\n", __func__, col_size);
+		goto unlock;
+	}
+
+	num_cols = get_unaligned_le32(col_bytes);
+	if (num_cols < 1 || num_cols > MAX_VOICE_COLUMNS) {
+		pr_warn("%s: invalid num_cols %u\n", __func__, num_cols);
+		goto unlock;
+	}
+
+	for (i = 0; i < num_cols; i++) {
+		size_t col_off = 4 + (size_t)i * 12;
+		u32 cid;
+		u32 ctype;
+
+		if (col_off + 12 > col_size) {
+			pr_warn("%s: col %u out of bounds (off=%zu size=%zu)\n",
+				__func__, i, col_off, col_size);
+			goto unlock;
+		}
+		cid = get_unaligned_le32(col_bytes + col_off);
+		ctype = get_unaligned_le32(col_bytes + col_off + 4);
+		if (ctype != CVP_COL_TYPE_UINT32) {
+			pr_warn("%s: col %u unsupported type 0x%x\n",
+				__func__, i, ctype);
+			goto unlock;
+		}
+		if (cid == CVP_COL_ID_RX_VOL_INDEX)
+			vol_col_idx = (int)i;
+	}
+	if (vol_col_idx < 0) {
+		pr_warn("%s: RX volume index column not found (cols=%u)\n",
+			__func__, num_cols);
+		goto unlock;
+	}
+
+	buf = (u8 *)cal_block->cal_data.kvaddr;
+	version = get_unaligned_le32(buf);
+	if (version != 1) {
+		pr_warn("%s: unexpected CVD version %u\n", __func__, version);
+		goto unlock;
+	}
+
+	lut_size = get_unaligned_le32(buf + 8);
+	n_rows = get_unaligned_le32(buf + 12);
+	row_stride = (u64)num_cols * 4 + 8;
+	if ((u64)lut_size != 4 + (u64)n_rows * row_stride ||
+	    12 + (u64)lut_size + 4 > buf_size) {
+		pr_warn("%s: invalid LUT header (lut=%u rows=%u cols=%u buf=%zu)\n",
+			__func__, lut_size, n_rows, num_cols, buf_size);
+		goto unlock;
+	}
+
+	cdft_hdr = 12 + (u64)lut_size;
+	cdft_size = get_unaligned_le32(buf + cdft_hdr);
+	cdft_base = cdft_hdr + 4;
+	if (cdft_base + cdft_size + 4 > buf_size) {
+		pr_warn("%s: CDFT out of bounds (base=%llu size=%u buf=%zu)\n",
+			__func__, (unsigned long long)cdft_base,
+			cdft_size, buf_size);
+		goto unlock;
+	}
+
+	cdot_hdr = cdft_base + cdft_size;
+	cdot_size = get_unaligned_le32(buf + cdot_hdr);
+	cdot_base = cdot_hdr + 4;
+	if (cdot_base + cdot_size + 4 > buf_size) {
+		pr_warn("%s: CDOT out of bounds (base=%llu size=%u buf=%zu)\n",
+			__func__, (unsigned long long)cdot_base,
+			cdot_size, buf_size);
+		goto unlock;
+	}
+
+	dp_hdr = cdot_base + cdot_size;
+	dp_size = get_unaligned_le32(buf + dp_hdr);
+	dp_base = dp_hdr + 4;
+	if (dp_base + dp_size > buf_size) {
+		pr_warn("%s: DP out of bounds (base=%llu size=%u buf=%zu)\n",
+			__func__, (unsigned long long)dp_base,
+			dp_size, buf_size);
+		goto unlock;
+	}
+
+	/* Pass 1: record each group's step 0 (max) Q13 RX gain. */
+	for (r = 0; r < n_rows; r++) {
+		u64 row_off = 16 + (u64)r * row_stride;
+		u32 vol_step = get_unaligned_le32(
+			buf + row_off + (u64)vol_col_idx * 4);
+		u32 data_off;
+		u16 q13;
+
+		if (vol_step != 0)
+			continue;
+		if (!voice_find_row_rx_gain(buf, cdft_base, cdft_size,
+					    cdot_base, cdot_size,
+					    dp_base, dp_size,
+					    row_off, num_cols,
+					    &data_off, &q13))
+			continue;
+		if (n_s0 < MAX_STEP0_GROUPS) {
+			s0_rows[n_s0].row_off = (u32)row_off;
+			s0_rows[n_s0].q13 = q13;
+			n_s0++;
+		}
+	}
+
+	/* Pass 2: compute target Q13 relative to matching group's step 0. */
+	for (r = 0; r < n_rows; r++) {
+		u64 row_off = 16 + (u64)r * row_stride;
+		u32 vol_step = get_unaligned_le32(
+			buf + row_off + (u64)vol_col_idx * 4);
+		u32 data_off;
+		u16 old_q13;
+		u16 s0_q13 = 0;
+		bool has_s0 = false;
+		u32 tgt;
+		bool found = false;
+
+		if (vol_step >= ARRAY_SIZE(rx_vol_step_rel_q13))
+			continue;
+		if (!voice_find_row_rx_gain(buf, cdft_base, cdft_size,
+					    cdot_base, cdot_size,
+					    dp_base, dp_size,
+					    row_off, num_cols,
+					    &data_off, &old_q13))
+			continue;
+
+		for (m = 0; m < n_s0; m++) {
+			if (voice_rows_same_group(buf, row_off,
+						  s0_rows[m].row_off,
+						  num_cols,
+						  (u32)vol_col_idx)) {
+				s0_q13 = s0_rows[m].q13;
+				has_s0 = true;
+				break;
+			}
+		}
+		if (!has_s0)
+			continue;
+
+		tgt = ((u32)s0_q13 * rx_vol_step_rel_q13[vol_step] + 4096) >> 13;
+		if (s0_q13 > 0 && tgt == 0)
+			tgt = 1;
+		if (tgt > 0xffff)
+			tgt = 0xffff;
+
+		for (j = 0; j < n_entries; j++) {
+			if (entries[j].data_off == data_off) {
+				if (entries[j].target_q13 != (u16)tgt)
+					entries[j].conflict = true;
+				found = true;
+				break;
+			}
+		}
+		if (!found && n_entries < MAX_RX_GAIN_ENTRIES) {
+			entries[n_entries].data_off = data_off;
+			entries[n_entries].target_q13 = (u16)tgt;
+			entries[n_entries].vol_step = (u8)vol_step;
+			entries[n_entries].conflict = false;
+			n_entries++;
+		}
+	}
+
+	/* Pass 3: write back non-conflicting entries (step 0 left untouched). */
+	for (j = 0; j < n_entries; j++) {
+		u16 old_q13;
+
+		if (entries[j].conflict)
+			continue;
+
+		old_q13 = get_unaligned_le16(
+			buf + dp_base + entries[j].data_off + 4);
+		if (entries[j].vol_step == 0) {
+			if (!step0_q13)
+				step0_q13 = old_q13;
+			continue;
+		}
+
+		put_unaligned_le16(entries[j].target_q13,
+				   buf + dp_base + entries[j].data_off + 4);
+		if (entries[j].vol_step == 5 && !step5_old) {
+			step5_old = old_q13;
+			step5_new = entries[j].target_q13;
+		}
+		scaled_cnt++;
+	}
+
+	mb();
+	pr_info("%s: tx=%d rx=%d cols=%u rows=%u s0=%d entries=%d scaled=%d step0=%u step5=%u->%u\n",
+		__func__, col_info->tx_acdb_id, col_info->rx_acdb_id,
+		num_cols, n_rows, n_s0, n_entries, scaled_cnt,
+		step0_q13, step5_old, step5_new);
+
+unlock:
+	mutex_unlock(&common.cal_data[CVP_VOCVOL_COL_CAL]->lock);
+	mutex_unlock(&common.cal_data[CVP_VOCVOL_CAL]->lock);
+}
+
 static int voice_set_cal(int32_t cal_type,
 			 size_t data_size, void *data)
 {
@@ -7462,6 +7827,8 @@ static int voice_set_cal(int32_t cal_type,
 		ret = -EINVAL;
 		goto done;
 	}
+	if (cal_index == CVP_VOCVOL_CAL)
+		voice_widen_rx_vol_cal();
 done:
 	return ret;
 }
