@@ -10,14 +10,25 @@
 
 #define KTD2026_MAX_LEDS	3
 
-#define KTD2026_REG_ENABLE	0x00
-#define KTD2026_REG_PERIOD	0x01
-#define KTD2026_REG_PWM1		0x02
-#define KTD2026_REG_CHANNELS	0x04
+#define KTD2026_REG_ENABLE		0x00
+#define KTD2026_REG_PERIOD		0x01
+#define KTD2026_REG_FLASH_ON_TIME1	0x02
+#define KTD2026_REG_FLASH_ON_TIME2	0x03
+#define KTD2026_REG_CHANNELS		0x04
 #define KTD2026_REG_CURRENT_BASE	0x05
 
-#define KTD2026_ENABLE_NORMAL	0x07
-#define KTD2026_ENABLE_RESET	0x08
+/* Reg0[2:0] = 111: Reset Complete Chip */
+#define KTD2026_RESET_CHIP		0x07
+/* Reg0[4:3] = 01: Enable Control (SCL high & SDA toggling) */
+#define KTD2026_ENABLE_CONTROL		0x08
+
+/* Reg4 channel field encodings */
+#define KTD2026_CH_OFF			0
+#define KTD2026_CH_ON			1
+
+/* Shared blink timing: ~2.18s period, ~9% on-time */
+#define KTD2026_BLINK_PERIOD		0x0f
+#define KTD2026_BLINK_ON_TIME		0x17
 
 struct ktd2026_chip;
 
@@ -36,7 +47,9 @@ struct ktd2026_chip {
 	struct mutex lock;
 	struct ktd2026_led leds[KTD2026_MAX_LEDS];
 	unsigned int num_leds;
-	bool button_enabled;
+	u8 channels;	/* cached Reg4 (LED Enable Control) */
+	u8 period;	/* cached Reg1 (Flash Period) */
+	u8 on_time;	/* cached Reg2 (Flash On Time 1) */
 };
 
 static int ktd2026_write_reg(struct ktd2026_chip *chip, u8 reg, u8 value)
@@ -52,35 +65,53 @@ static int ktd2026_write_reg(struct ktd2026_chip *chip, u8 reg, u8 value)
 }
 
 static int ktd2026_apply_locked(struct ktd2026_led *led,
-		enum led_brightness value)
+		enum led_brightness value, bool blink)
 {
 	struct ktd2026_chip *chip = led->chip;
-	u8 channel_mask;
+	unsigned int shift = (led->id - 1) * 2;
+	u8 field;
+	u8 channels;
 	int ret;
 
-	ret = ktd2026_write_reg(chip, KTD2026_REG_CHANNELS, 0);
+	if (value == LED_OFF) {
+		field = KTD2026_CH_OFF;
+	} else if (led->id == 1) {
+		/* button-backlight: Always ON, never touches shared timers */
+		field = KTD2026_CH_ON;
+	} else if (blink) {
+		field = (led->channel + 1) & 3;
+	} else {
+		/* Constant on: Always ON, brightness comes from Iout */
+		field = KTD2026_CH_ON;
+	}
+
+	/* Only blinking color LEDs use the shared flash timers. */
+	if (value != LED_OFF && led->id != 1 && blink) {
+		ret = ktd2026_write_reg(chip, KTD2026_REG_PERIOD,
+				KTD2026_BLINK_PERIOD);
+		if (ret)
+			return ret;
+		ret = ktd2026_write_reg(chip, KTD2026_REG_FLASH_ON_TIME1,
+				KTD2026_BLINK_ON_TIME);
+		if (ret)
+			return ret;
+		chip->period = KTD2026_BLINK_PERIOD;
+		chip->on_time = KTD2026_BLINK_ON_TIME;
+	}
+
+	ret = ktd2026_write_reg(chip, KTD2026_REG_CURRENT_BASE + led->id,
+			value == LED_OFF ? 0 : led->led_current);
 	if (ret)
 		return ret;
 
-	ktd2026_write_reg(chip, KTD2026_REG_PERIOD, led->period);
-	ktd2026_write_reg(chip, KTD2026_REG_PWM1, value);
+	channels = chip->channels & ~(0x3 << shift);
+	channels |= field << shift;
+	ret = ktd2026_write_reg(chip, KTD2026_REG_CHANNELS, channels);
+	if (ret)
+		return ret;
+	chip->channels = channels;
 
-	if (led->id == 1) {
-		chip->button_enabled = value != LED_OFF;
-		ktd2026_write_reg(chip, KTD2026_REG_CURRENT_BASE + led->id,
-				value == LED_OFF ? 0 : led->led_current);
-		if (value != LED_OFF)
-			ktd2026_write_reg(chip, KTD2026_REG_PWM1, 0xff);
-	} else {
-		ktd2026_write_reg(chip, KTD2026_REG_CURRENT_BASE + led->id,
-				value == LED_OFF ? 0 : led->led_current);
-	}
-
-	channel_mask = (led->channel + 1) << ((led->id - 1) * 2);
-	if (chip->button_enabled)
-		channel_mask |= BIT(0);
-
-	return ktd2026_write_reg(chip, KTD2026_REG_CHANNELS, channel_mask);
+	return 0;
 }
 
 static void ktd2026_brightness_set(struct led_classdev *cdev,
@@ -90,7 +121,8 @@ static void ktd2026_brightness_set(struct led_classdev *cdev,
 	int ret;
 
 	mutex_lock(&led->chip->lock);
-	ret = ktd2026_apply_locked(led, value);
+	ret = ktd2026_apply_locked(led, value,
+			led->blinking && value != LED_OFF);
 	mutex_unlock(&led->chip->lock);
 
 	if (ret)
@@ -114,7 +146,6 @@ static ssize_t ktd2026_blink_store(struct device *dev,
 	struct led_classdev *cdev = dev_get_drvdata(dev);
 	struct ktd2026_led *led = container_of(cdev, struct ktd2026_led, cdev);
 	unsigned long blinking;
-	u32 period;
 	int ret;
 
 	ret = kstrtoul(buf, 10, &blinking);
@@ -123,10 +154,8 @@ static ssize_t ktd2026_blink_store(struct device *dev,
 
 	mutex_lock(&led->chip->lock);
 	led->blinking = blinking != 0;
-	period = led->period;
-	led->period = 0x0f;
-	ret = ktd2026_apply_locked(led, led->blinking ? 0x17 : LED_OFF);
-	led->period = period;
+	ret = ktd2026_apply_locked(led, led->blinking ? LED_FULL : LED_OFF,
+			led->blinking);
 	mutex_unlock(&led->chip->lock);
 
 	return ret ? ret : count;
@@ -208,7 +237,7 @@ static int ktd2026_probe(struct i2c_client *client,
 	}
 
 	ret = ktd2026_write_reg(chip, KTD2026_REG_ENABLE,
-			KTD2026_ENABLE_NORMAL);
+			KTD2026_RESET_CHIP);
 	if (ret)
 		dev_warn(&client->dev, "initial enable failed: %d\n", ret);
 
@@ -230,7 +259,7 @@ static int ktd2026_remove(struct i2c_client *client)
 	struct ktd2026_chip *chip = i2c_get_clientdata(client);
 	unsigned int i;
 
-	ktd2026_write_reg(chip, KTD2026_REG_ENABLE, KTD2026_ENABLE_RESET);
+	ktd2026_write_reg(chip, KTD2026_REG_ENABLE, KTD2026_RESET_CHIP);
 	for (i = 0; i < chip->num_leds; i++) {
 		device_remove_file(chip->leds[i].cdev.dev, &dev_attr_blink);
 		led_classdev_unregister(&chip->leds[i].cdev);
@@ -242,7 +271,7 @@ static void ktd2026_shutdown(struct i2c_client *client)
 {
 	struct ktd2026_chip *chip = i2c_get_clientdata(client);
 
-	ktd2026_write_reg(chip, KTD2026_REG_ENABLE, KTD2026_ENABLE_RESET);
+	ktd2026_write_reg(chip, KTD2026_REG_ENABLE, KTD2026_RESET_CHIP);
 }
 
 static const struct of_device_id ktd2026_of_match[] = {
