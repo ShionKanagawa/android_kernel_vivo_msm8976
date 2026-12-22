@@ -691,7 +691,7 @@ EXPORT_SYMBOL(ipa_uc_register_handlers);
  */
 int ipa_uc_reset_pipe(enum ipa_client_type ipa_client)
 {
-	union IpaHwResetPipeCmdData_t cmd;
+	union IpaHwResetPipeCmdData_t cmd = { .raw32b = 0 };
 	int ep_idx;
 	int ret;
 
@@ -743,7 +743,7 @@ EXPORT_SYMBOL(ipa_uc_reset_pipe);
  */
 int ipa_uc_monitor_holb(enum ipa_client_type ipa_client, bool enable)
 {
-	union IpaHwmonitorHolbCmdData_t cmd;
+	union IpaHwmonitorHolbCmdData_t cmd = { .raw32b = 0 };
 	int ep_idx;
 	int ret;
 
