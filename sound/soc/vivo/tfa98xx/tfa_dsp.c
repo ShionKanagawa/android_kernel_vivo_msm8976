@@ -34,7 +34,8 @@
 #include "tfa_container.h"
 #include "tfa_dsp.h"
 
-#define MTP_BACKUP
+/* Disabled: kernel filp_open("/data/SmartPAMtp.txt") fails under Android SELinux and triggers dac_override denials. */
+/* #define MTP_BACKUP */
 
 /* size of the data buffer used for I2C transfer */
 #define TFA98XX_MAX_I2C_SIZE	252

@@ -679,7 +679,16 @@ static void wcd_mbhc_report_plug(struct wcd_mbhc *mbhc, int insertion,
 			(mbhc->mbhc_cfg->linein_th != 0)) {
 				mbhc->mbhc_cb->compute_impedance(mbhc,
 						&mbhc->zl, &mbhc->zr);
-			if ((mbhc->zl > mbhc->mbhc_cfg->linein_th &&
+			/*
+			 * headset_gpio_irq_requested is an init-time capability
+			 * flag set when the board requests qcom,headset-irq-gpio
+			 * (PD1619 only), not the current insertion state. On such
+			 * boards keep the comparator/GPIO plug classification and
+			 * never reclassify HEADPHONE as LINEOUT on the legacy
+			 * 5 kOhm threshold.
+			 */
+			if (!mbhc->headset_gpio_irq_requested &&
+				(mbhc->zl > mbhc->mbhc_cfg->linein_th &&
 				mbhc->zl < MAX_IMPED) &&
 				(mbhc->zr > mbhc->mbhc_cfg->linein_th &&
 				 mbhc->zr < MAX_IMPED) &&
@@ -1383,6 +1392,26 @@ report:
 			 "Vivo headset fallback after US/EU switch (CAF type %d)\n",
 			 plug_type);
 		plug_type = MBHC_PLUG_TYPE_HEADSET;
+		wrk_complete = false;
+	} else if (mbhc->headset_gpio_irq_requested &&
+		   !gpio_get_value_cansleep(mbhc->headset_gpio) &&
+		   plug_type == MBHC_PLUG_TYPE_HIGH_HPH) {
+		/*
+		 * PD1619's jack GPIO is active-low and
+		 * headset_gpio_irq_requested is an init-time capability flag
+		 * (set only when qcom,headset-irq-gpio was requested), so a low
+		 * level here means a plug is physically present. HIGH_HPH was
+		 * classified without microphone evidence from the codec, so
+		 * report it as a 3-pole HEADPHONE instead of LINEOUT rather than
+		 * promoting it to HEADSET and falsely advertising microphone
+		 * support. Keep GND_MIC_SWAP behind the gnd_mic_swapped gate
+		 * above so the "switch didn't work" UNSUPPORTED case stays
+		 * unchanged.
+		 */
+		dev_info(codec->dev,
+			 "Vivo headphone fallback with jack GPIO inserted (CAF type %d)\n",
+			 plug_type);
+		plug_type = MBHC_PLUG_TYPE_HEADPHONE;
 		wrk_complete = false;
 	}
 
