@@ -554,7 +554,7 @@ static struct cal_block_data *create_cal_block(struct cal_type_data *cal_type,
 		goto done;
 	}
 
-	cal_block = kmalloc(sizeof(*cal_type),
+	cal_block = kmalloc(sizeof(*cal_block),
 		GFP_KERNEL);
 	if (cal_block == NULL) {
 		pr_err("%s: could not allocate cal_block!\n", __func__);
@@ -768,6 +768,8 @@ int cal_utils_alloc_cal(size_t data_size, void *data,
 		ret = unmap_memory(cal_type, cal_block);
 		if (ret < 0)
 			goto err;
+		cal_block->map_data.ion_map_handle =
+			alloc_data->cal_data.mem_handle;
 		ret = realloc_memory(cal_block);
 		if (ret < 0)
 			goto err;
