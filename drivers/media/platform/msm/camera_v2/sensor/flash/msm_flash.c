@@ -25,7 +25,7 @@
 DEFINE_MSM_MUTEX(msm_flash_mutex);
 
 static struct v4l2_file_operations msm_flash_v4l2_subdev_fops;
-static struct led_trigger *torch_trigger;
+static struct led_trigger *torch_triggers[MAX_LED_TRIGGERS];
 
 static const struct of_device_id msm_flash_dt_match[] = {
 	{.compatible = "qcom,camera-flash", .data = NULL},
@@ -55,15 +55,19 @@ static struct msm_camera_i2c_fn_t msm_sensor_cci_func_tbl = {
 	.i2c_poll =  msm_camera_cci_i2c_poll,
 };
 
+static struct led_classdev msm_torch_led[MAX_LED_TRIGGERS];
+
 void msm_torch_brightness_set(struct led_classdev *led_cdev,
 				enum led_brightness value)
 {
-	if (!torch_trigger) {
+	int idx = led_cdev - msm_torch_led;
+
+	if (idx < 0 || idx >= MAX_LED_TRIGGERS || !torch_triggers[idx]) {
 		pr_err("No torch trigger found, can't set brightness\n");
 		return;
 	}
 
-	led_trigger_event(torch_trigger, value);
+	led_trigger_event(torch_triggers[idx], value);
 };
 
 static struct led_classdev msm_torch_led[MAX_LED_TRIGGERS] = {
@@ -99,17 +103,26 @@ static int32_t msm_torch_create_classdev(struct platform_device *pdev,
 
 	for (i = 0; i < fctrl->torch_num_sources; i++) {
 		if (fctrl->torch_trigger[i]) {
-			torch_trigger = fctrl->torch_trigger[i];
-			CDBG("%s:%d msm_torch_brightness_set for torch %d",
-				__func__, __LINE__, i);
-			msm_torch_brightness_set(&msm_torch_led[i],
+			int led_idx = (fctrl->torch_num_sources == 1 &&
+					pdev->id >= 0 &&
+					pdev->id < MAX_LED_TRIGGERS) ?
+				pdev->id : i;
+
+			if (led_idx < 0 || led_idx >= MAX_LED_TRIGGERS) {
+				pr_err("Invalid torch led_idx %d\n", led_idx);
+				return -EINVAL;
+			}
+			torch_triggers[led_idx] = fctrl->torch_trigger[i];
+			CDBG("%s:%d msm_torch_brightness_set for torch %d (led %d)",
+				__func__, __LINE__, i, led_idx);
+			msm_torch_brightness_set(&msm_torch_led[led_idx],
 				LED_OFF);
 
 			rc = led_classdev_register(&pdev->dev,
-				&msm_torch_led[i]);
+				&msm_torch_led[led_idx]);
 			if (rc) {
 				pr_err("Failed to register %d led dev. rc = %d\n",
-						i, rc);
+						led_idx, rc);
 				return rc;
 			}
 		} else {
