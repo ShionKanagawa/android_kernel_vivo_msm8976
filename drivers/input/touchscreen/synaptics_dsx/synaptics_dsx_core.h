@@ -250,6 +250,7 @@ struct synaptics_rmi4_data {
 	struct mutex rmi4_io_ctrl_mutex;
 #if defined(CONFIG_FB)
 	struct notifier_block fb_notif;
+	struct work_struct fb_resume_work;
 #elif defined(CONFIG_HAS_EARLYSUSPEND)
 	struct early_suspend early_suspend;
 #endif

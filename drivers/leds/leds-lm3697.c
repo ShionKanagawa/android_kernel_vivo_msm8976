@@ -10,6 +10,9 @@
 #include <linux/leds-lm3697.h>
 #include <linux/module.h>
 #include <linux/mutex.h>
+#if defined(CONFIG_FB)
+#include <linux/fb.h>
+#endif
 
 #define LM3697_NAME                    "lm3697-backlight"
 #define LM3697_MAX_BRIGHTNESS          2047
@@ -30,6 +33,11 @@ struct lm3697_data {
 	struct led_classdev led;
 	struct mutex lock;
 	int brightness;
+#if defined(CONFIG_FB)
+	bool display_on;
+	int restore_brightness;
+	struct notifier_block fb_notif;
+#endif
 };
 
 static struct lm3697_data *lm3697;
@@ -118,17 +126,24 @@ static int __lm3697_set_brightness(struct lm3697_data *data, int value)
 
 void lm3697_brightness_set(int value)
 {
-	int ret;
+	struct lm3697_data *data = lm3697;
+	int ret = 0;
+	bool skip = false;
 
-	if (!lm3697)
+	if (!data)
 		return;
 
-	mutex_lock(&lm3697->lock);
-	ret = __lm3697_set_brightness(lm3697, value);
-	mutex_unlock(&lm3697->lock);
+	mutex_lock(&data->lock);
+#if defined(CONFIG_FB)
+	if (value == 0 && !data->display_on && data->brightness == 0)
+		skip = true;
+#endif
+	if (!skip)
+		ret = __lm3697_set_brightness(data, value);
+	mutex_unlock(&data->lock);
 
-	if (ret)
-		dev_err(&lm3697->client->dev, "brightness %d failed: %d\n",
+	if (!skip && ret)
+		dev_err(&data->client->dev, "brightness %d failed: %d\n",
 			value, ret);
 }
 EXPORT_SYMBOL_GPL(lm3697_brightness_set);
@@ -138,6 +153,71 @@ static void lm3697_led_set(struct led_classdev *led,
 {
 	lm3697_brightness_set(brightness);
 }
+
+#if defined(CONFIG_FB)
+static int lm3697_fb_notifier_callback(struct notifier_block *self,
+		unsigned long event, void *data)
+{
+	struct fb_event *evdata = data;
+	struct lm3697_data *lm = container_of(self, struct lm3697_data,
+						fb_notif);
+	int *blank;
+	int ret = 0;
+	bool failed = false;
+
+	if (!evdata || !evdata->data)
+		return 0;
+
+	blank = evdata->data;
+
+	if (event == FB_EARLY_EVENT_BLANK) {
+		if (*blank == FB_BLANK_UNBLANK)
+			return 0;
+
+		mutex_lock(&lm->lock);
+		if (lm->display_on) {
+			lm->restore_brightness = lm->brightness;
+			ret = __lm3697_set_brightness(lm, 0);
+			lm->display_on = false;
+			if (ret)
+				failed = true;
+		}
+		mutex_unlock(&lm->lock);
+		if (failed)
+			dev_err(&lm->client->dev,
+				"brightness 0 failed: %d\n", ret);
+	} else if (event == FB_R_EARLY_EVENT_BLANK) {
+		int restore = 0;
+
+		mutex_lock(&lm->lock);
+		if (!lm->display_on) {
+			restore = lm->restore_brightness;
+			lm->display_on = true;
+			lm->restore_brightness = 0;
+			if (restore > 0) {
+				ret = __lm3697_set_brightness(lm, restore);
+				if (ret)
+					failed = true;
+			}
+		}
+		mutex_unlock(&lm->lock);
+		if (failed)
+			dev_err(&lm->client->dev,
+				"brightness %d failed: %d\n", restore, ret);
+	} else if (event == FB_EVENT_BLANK) {
+		if (*blank == FB_BLANK_UNBLANK) {
+			mutex_lock(&lm->lock);
+			if (!lm->display_on) {
+				lm->display_on = true;
+				lm->brightness = 0;
+			}
+			mutex_unlock(&lm->lock);
+		}
+	}
+
+	return 0;
+}
+#endif
 
 static int lm3697_probe(struct i2c_client *client,
 		const struct i2c_device_id *id)
@@ -157,6 +237,11 @@ static int lm3697_probe(struct i2c_client *client,
 	data->led.max_brightness = LM3697_MAX_BRIGHTNESS;
 	data->led.brightness_set = lm3697_led_set;
 	mutex_init(&data->lock);
+#if defined(CONFIG_FB)
+	data->display_on = true;
+	data->fb_notif.notifier_call = lm3697_fb_notifier_callback;
+	data->fb_notif.priority = 1;
+#endif
 	i2c_set_clientdata(client, data);
 
 	ret = led_classdev_register(&client->dev, &data->led);
@@ -164,6 +249,12 @@ static int lm3697_probe(struct i2c_client *client,
 		return ret;
 
 	lm3697 = data;
+#if defined(CONFIG_FB)
+	ret = fb_register_client(&data->fb_notif);
+	if (ret)
+		dev_warn(&client->dev,
+			 "failed to register fb notifier: %d\n", ret);
+#endif
 	dev_info(&client->dev, "PD1619 backlight registered\n");
 	return 0;
 }
@@ -172,8 +263,12 @@ static int lm3697_remove(struct i2c_client *client)
 {
 	struct lm3697_data *data = i2c_get_clientdata(client);
 
-	if (lm3697 == data)
+	if (lm3697 == data) {
+#if defined(CONFIG_FB)
+		fb_unregister_client(&data->fb_notif);
+#endif
 		lm3697 = NULL;
+	}
 	led_classdev_unregister(&data->led);
 	return 0;
 }
