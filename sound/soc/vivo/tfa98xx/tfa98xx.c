@@ -63,7 +63,6 @@ static struct tfa98xx *tfa98xx_priv;
 static LIST_HEAD(tfa98xx_list);
 
 static int smart_pa_switch_enable;
-static int smart_pa_mode_select;
 static int ear_spk_gp;
 static bool smart_gpio_control_registered;
 
@@ -698,6 +697,8 @@ static struct file_operations tfa98xx_debugfs_i2c_fops = {
 };
 static void tfa98xx_debugfs_init(void)
 {
+	if (tfa98xx_debugfs_root)
+		return;
 	mutex_init(&debugfs_lock);
 	tfa98xx_debugfs_root = debugfs_create_dir("tfa98xx", NULL);
 	if(!tfa98xx_debugfs_root)
@@ -967,42 +968,29 @@ static struct snd_soc_dai_driver vivo_codec_dai[] = {
 	},
 };
 
-static const char *smart_pa_mode_text[] = {
-		"Music", "Voice", "Off",};
+static const char * const smart_pa_mode_text[] = {
+	"Music", "Voice", "Off", "KTV",
+};
 
 static const struct soc_enum smart_pa_mode_enum =
-	SOC_ENUM_SINGLE_EXT(3, smart_pa_mode_text);
+	SOC_ENUM_SINGLE_EXT(ARRAY_SIZE(smart_pa_mode_text), smart_pa_mode_text);
 
 static int smart_pa_mode_get(
 	struct snd_kcontrol *kcontrol,
 	struct snd_ctl_elem_value *ucontrol)
 {
-	const char *pstring;
+	struct snd_soc_codec *codec = snd_kcontrol_chip(kcontrol);
+	struct tfa98xx *tfa98xx = snd_soc_codec_get_drvdata(codec);
 	int value;
 
-	value = smart_pa_mode_select;
+	if (!tfa98xx)
+		return -EINVAL;
 
-	switch(value)
-	{
-		case 0:
-			pstring = "Music";
-			break;
-		case 1:
-			pstring = "Voice";
-			break;
-		case 2:
-			pstring = "Off";
-			break;
-		default:
-			value = 0;
-			pstring = "Music";
-			break;
-	}
-	pr_info("%s:value %d selected MODE: %s\n",
-			__func__, value, pstring);
-//	type is int ,so change it ------change by XDmemory
-//	ucontrol->value.enumerated.item[0] = value;
-	ucontrol->value.integer.value[0] = value;
+	value = tfa98xx->smart_pa_mode;
+	if (value < 0 || value >= ARRAY_SIZE(smart_pa_mode_text))
+		value = 2; /* Off */
+
+	ucontrol->value.enumerated.item[0] = value;
 	return 0;
 }
 
@@ -1010,39 +998,24 @@ static int smart_pa_mode_put(
 	struct snd_kcontrol *kcontrol,
 	struct snd_ctl_elem_value *ucontrol)
 {
-	int value = ucontrol->value.integer.value[0];
-	struct tfa98xx *tfa98xx = tfa98xx_priv;
-	const char *pstring;
+	struct snd_soc_codec *codec = snd_kcontrol_chip(kcontrol);
+	struct tfa98xx *tfa98xx = snd_soc_codec_get_drvdata(codec);
+	unsigned int value = ucontrol->value.enumerated.item[0];
+	int profile = 0;
 
-	smart_pa_mode_select = value;
+	if (!tfa98xx)
+		return -EINVAL;
+	if (value >= ARRAY_SIZE(smart_pa_mode_text))
+		return -EINVAL;
 
-	if (!tfa98xx )
-	{
-		pr_err("%s:tfa98xx_prv is NULL\n",
-			__func__);
-		return 0;
-	}
+	tfa98xx->smart_pa_mode = value;
+	if (value == 1)
+		profile = 1;
 
-	switch(value)
-	{
-		case 0:
-			pstring = "Music";
-			break;
-		case 1:
-			pstring = "Voice";
-			break;
-		case 2:
-			value = 0;
-			pstring = "Off";
-			break;
-		default:
-			value = 0;
-			pstring = "Music";
-			break;
-	}
-	pr_info("%s:value %d select MODE: %s\n",
-			__func__, value, pstring);
-	tfa98xx->profile_ctl = value;
+	pr_info("%s: [%s] value %u select MODE: %s (profile %d)\n",
+		__func__, tfa98xx->suffix ? tfa98xx->suffix : "default",
+		value, smart_pa_mode_text[value], profile);
+	tfa98xx->profile_ctl = profile;
 
 	return 0;
 }
@@ -1242,8 +1215,33 @@ static int tfa98xx_add_suffix_topology(struct tfa98xx *tfa98xx)
 			ARRAY_SIZE(vivo_codec_dapm_widgets));
 	if (ret)
 		return ret;
-	return snd_soc_dapm_add_routes(dapm, routes,
+	ret = snd_soc_dapm_add_routes(dapm, routes,
 			ARRAY_SIZE(vivo_codec_map));
+	if (ret)
+		return ret;
+
+	{
+		struct snd_kcontrol_new *mode_controls;
+
+		mode_controls = devm_kzalloc(dev, sizeof(tfa98xx_codec_controls),
+				GFP_KERNEL);
+		if (!mode_controls)
+			return -ENOMEM;
+		memcpy(mode_controls, tfa98xx_codec_controls,
+				sizeof(tfa98xx_codec_controls));
+		for (i = 0; i < ARRAY_SIZE(tfa98xx_codec_controls); i++) {
+			mode_controls[i].name = tfa98xx_suffix_name(dev,
+					mode_controls[i].name, tfa98xx->suffix);
+			if (!mode_controls[i].name)
+				return -ENOMEM;
+		}
+		ret = snd_soc_add_codec_controls(tfa98xx->codec, mode_controls,
+				ARRAY_SIZE(tfa98xx_codec_controls));
+		if (ret)
+			return ret;
+	}
+
+	return 0;
 }
 
 static int tfa98xx_probe(struct snd_soc_codec *codec)
@@ -1291,6 +1289,7 @@ static int tfa98xx_probe(struct snd_soc_codec *codec)
 	tfa98xx->mtp_backup = 0;
 	tfa98xx->profile_current = 0;
 	tfa98xx->vstep_current = 0;
+	tfa98xx->smart_pa_mode = 2;
 	tfa98xx->profile_ctl = 0;
 	tfa98xx->vstep_ctl = 0;
 	tfa98xx->imped_val = 0;
@@ -1402,20 +1401,21 @@ static int tfa98xx_dts_parse(struct i2c_client *dev, struct tfa98xx *tfa98xx)
 	tfa98xx->tfa98xx_rst_gpio =
 		of_get_named_gpio(node, "qcom,tfa98xx-rst-gpio", 0);
 	if (!gpio_is_valid(tfa98xx->tfa98xx_rst_gpio)) {
-		ret = -EINVAL;
+		dev_dbg(&dev->dev, "no valid smart pa reset gpio specified\n");
+		tfa98xx->tfa98xx_rst_gpio = 0;
 	} else {
 		ret = devm_gpio_request_one(&dev->dev,
 				tfa98xx->tfa98xx_rst_gpio,
 				GPIOF_OUT_INIT_HIGH, "smart pa reset");
-	}
-	if (ret) {
-		tfa98xx->tfa98xx_rst_gpio = 0;
-		pr_err("%s:gpio %d for smart pa reset gpio request failed...\n",
-			__func__, tfa98xx->tfa98xx_rst_gpio);
-	} else {
-		usleep_range(1000, 1000);
-		gpio_set_value(tfa98xx->tfa98xx_rst_gpio, 0);
-		usleep_range(1000, 1000);
+		if (ret) {
+			pr_err("%s:gpio %d for smart pa reset gpio request failed...\n",
+				__func__, tfa98xx->tfa98xx_rst_gpio);
+			tfa98xx->tfa98xx_rst_gpio = 0;
+		} else {
+			usleep_range(1000, 1000);
+			gpio_set_value(tfa98xx->tfa98xx_rst_gpio, 0);
+			usleep_range(1000, 1000);
+		}
 	}
 
 	tfa98xx->name = tfa98xx->suffix;

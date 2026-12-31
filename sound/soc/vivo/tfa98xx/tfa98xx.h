@@ -70,6 +70,7 @@ struct tfa98xx {
 	u8 subrev;
 	int vstep_ctl;
 	int vstep_current;
+	int smart_pa_mode;
 	int profile_ctl;
 	int profile_current;
 	int profile_count;
